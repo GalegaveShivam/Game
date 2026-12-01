@@ -1,0 +1,24 @@
+{
+  "name": "hyderabad-open-world",
+  "version": "0.1.0",
+  "description": "Old Hyderabad Open World - Phase 1 Three.js Prototype",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": ["threejs", "hyderabad", "open-world", "typescript"],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
