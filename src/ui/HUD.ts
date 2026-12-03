@@ -24,6 +24,7 @@ export interface HudCallbacks {
   onCloseAmmuShop: () => void;
   onPhoneAction: (action: string) => void;
   onClosePhone: () => void;
+  onResetSave: () => void;
 }
 
 export interface HudUpdateData {
@@ -54,6 +55,10 @@ export interface HudUpdateData {
   pearlsFound: number;
   totalPearls: number;
   gpsTarget: { name: string; pos: THREE.Vector3 } | null;
+  rankTitle: string;
+  rankLevel: number;
+  rankProgressPct: number;
+  streakMultiplier: number;
 }
 
 export class HUD {
@@ -97,6 +102,10 @@ export class HUD {
   private armorFillEl: HTMLElement;
   private pearlsCountEl: HTMLElement;
   private gpsBannerEl: HTMLElement;
+  private rankTitleEl: HTMLElement;
+  private streakEl: HTMLElement;
+  private xpFillEl: HTMLElement;
+  private speedoHealthEl: HTMLElement;
   private missionCardEl: HTMLElement;
   private missionTitleEl: HTMLElement;
   private missionMetaEl: HTMLElement;
@@ -152,6 +161,7 @@ export class HUD {
             <button id="btn-resume-game" class="btn btn-primary">Resume Exploring</button>
             <button id="btn-reset-pos" class="btn btn-secondary">Return to Charminar Plaza</button>
             <button id="btn-mute-pause" class="btn btn-secondary">Sound: On</button>
+            <button id="btn-clear-save" class="btn btn-secondary" style="border-color: rgba(255,90,90,0.45); color: #ffb3b3;">Reset Save / New Game</button>
             <label class="slider-row">
               <span>Mouse Sensitivity</span>
               <input id="input-sens" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -196,6 +206,11 @@ export class HUD {
             <span id="hud-pearls">Pearls: 0 / 6</span>
             <span id="hud-gps-dist" style="color:#52d1ff;"></span>
           </div>
+          <div class="rank-row">
+            <span id="hud-rank-title">Lv.1 Naya Musafir</span>
+            <span id="hud-streak" style="color:#6be09a;"></span>
+          </div>
+          <div class="xp-track"><div id="fill-xp" class="xp-fill" style="width: 0%;"></div></div>
         </div>
 
         <div id="mission-card" class="mission-card hidden">
@@ -249,7 +264,7 @@ export class HUD {
 
         <div id="speedometer-card" class="speedometer-card hidden">
           <div id="speedometer-vehicle" class="speedometer-vehicle">Hyderabad Auto-Rickshaw</div>
-          <div class="speedometer-value"><span id="speedometer-num">0</span><span class="speedometer-unit">km/h</span></div>
+          <div class="speedometer-value"><span id="speedometer-num">0</span><span class="speedometer-unit">km/h</span> <span id="speedometer-health" style="font-size:11px; color:#6be09a; margin-left:6px;">ENG 100%</span></div>
           <div class="speedometer-hint"><span class="kbd">Shift</span> Nitro · <span class="kbd">F</span> Exit · <span class="kbd">Space</span> Brake · <span class="kbd">H</span> Horn</div>
         </div>
 
@@ -350,6 +365,8 @@ export class HUD {
           </div>
           <div class="phone-section-title">Quick Services</div>
           <div class="phone-grid">
+            <button class="phone-btn" data-phone="start_job">Start Job</button>
+            <button class="phone-btn" data-phone="repair_vehicle">Repair ₹50</button>
             <button class="phone-btn" data-phone="summon_auto">Auto ₹40</button>
             <button class="phone-btn" data-phone="summon_bike">Bike ₹40</button>
             <button class="phone-btn" data-phone="clear_wanted">Clear ★ ₹120</button>
@@ -402,6 +419,10 @@ export class HUD {
     this.armorFillEl = wrapper.querySelector('#fill-armor')!;
     this.pearlsCountEl = wrapper.querySelector('#hud-pearls')!;
     this.gpsBannerEl = wrapper.querySelector('#hud-gps-dist')!;
+    this.rankTitleEl = wrapper.querySelector('#hud-rank-title')!;
+    this.streakEl = wrapper.querySelector('#hud-streak')!;
+    this.xpFillEl = wrapper.querySelector('#fill-xp')!;
+    this.speedoHealthEl = wrapper.querySelector('#speedometer-health')!;
     this.missionCardEl = wrapper.querySelector('#mission-card')!;
     this.missionTitleEl = wrapper.querySelector('#mission-title')!;
     this.missionMetaEl = wrapper.querySelector('#mission-meta')!;
@@ -439,6 +460,7 @@ export class HUD {
     wrapper.querySelector('#btn-resume-game')!.addEventListener('click', callbacks.onResumeGame);
     wrapper.querySelector('#btn-pause-hud')!.addEventListener('click', callbacks.onPauseGame);
     wrapper.querySelector('#btn-reset-pos')!.addEventListener('click', callbacks.onResetPlayer);
+    wrapper.querySelector('#btn-clear-save')!.addEventListener('click', callbacks.onResetSave);
     wrapper.querySelector('#btn-close-modal')!.addEventListener('click', () => this.hideModal());
 
     const sensInput = wrapper.querySelector('#input-sens') as HTMLInputElement;
@@ -596,6 +618,10 @@ export class HUD {
       pearlsFound,
       totalPearls,
       gpsTarget,
+      rankTitle,
+      rankLevel,
+      rankProgressPct,
+      streakMultiplier,
     } = data;
 
     this.locationNameEl.textContent = districtName;
@@ -611,6 +637,9 @@ export class HUD {
     this.staminaFillEl.style.width = `${Math.max(0, Math.min(100, stamina))}%`;
     this.armorFillEl.style.width = `${Math.max(0, Math.min(100, armor))}%`;
     this.pearlsCountEl.textContent = `Pearls: ${pearlsFound} / ${totalPearls}`;
+    this.rankTitleEl.textContent = `Lv.${rankLevel} ${rankTitle}`;
+    this.streakEl.textContent = streakMultiplier > 1 ? `Streak x${streakMultiplier.toFixed(2)}` : '';
+    this.xpFillEl.style.width = `${Math.max(0, Math.min(100, rankProgressPct))}%`;
     if (gpsTarget) {
       const dist = Math.round(Math.hypot(playerPos.x - gpsTarget.pos.x, playerPos.z - gpsTarget.pos.z));
       this.gpsBannerEl.textContent = `GPS: ${dist}m`;
@@ -678,6 +707,9 @@ export class HUD {
       this.speedoVehicleEl.textContent = activeVehicle.model.displayName;
       const kmh = Math.round(Math.abs(activeVehicle.forwardSpeed) * 3.6);
       this.speedoValueEl.textContent = String(kmh);
+      const eng = Math.round(activeVehicle.health);
+      this.speedoHealthEl.textContent = eng <= 20 ? `DAMAGED ${eng}%` : `ENG ${eng}%`;
+      this.speedoHealthEl.style.color = eng <= 20 ? '#ff6454' : eng <= 45 ? '#ffd15c' : '#6be09a';
     } else {
       this.speedoCardEl.classList.add('hidden');
       if (nearbyVehicle) {

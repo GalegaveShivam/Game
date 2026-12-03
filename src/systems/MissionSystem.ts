@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import type { DrivableVehicle } from '../traffic/DrivableVehicle';
 
+export type MissionKind = 'auto_fare' | 'biryani_delivery' | 'pearl_courier' | 'street_sprint';
+
 export interface ActiveMission {
-  kind: 'auto_fare' | 'biryani_delivery';
+  kind: MissionKind;
   title: string;
   targetName: string;
   destination: THREE.Vector3;
   reward: number;
+  xpReward: number;
   timeLeft: number;
+  wantedRisk: number;
 }
 
 interface MissionSpot {
@@ -29,6 +33,7 @@ export class MissionSystem {
   public readonly beaconGroup = new THREE.Group();
   private beaconRing: THREE.Mesh;
   private beaconDiamond: THREE.Mesh;
+  private missionCursor = 0;
 
   private readonly missionStartPos = new THREE.Vector3(10.5, 0, 21.5);
 
@@ -62,29 +67,47 @@ export class MissionSystem {
     return Math.hypot(playerPos.x - this.missionStartPos.x, playerPos.z - this.missionStartPos.z) < 4.5;
   }
 
-  public startMission(activeVehicle: DrivableVehicle | null): ActiveMission {
+  public startMission(
+    activeVehicle: DrivableVehicle | null,
+    streakMultiplier = 1,
+    forcedKind?: MissionKind
+  ): ActiveMission {
     const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
-    const isAuto = activeVehicle?.model.kind === 'auto';
 
-    this.activeMission = isAuto
-      ? {
-          kind: 'auto_fare',
-          title: 'Auto-Rickshaw Fare',
-          targetName: dest.name,
-          destination: dest.pos.clone(),
-          reward: 150,
-          timeLeft: 65,
-        }
-      : {
-          kind: 'biryani_delivery',
-          title: 'Hot Biryani Express',
-          targetName: dest.name,
-          destination: dest.pos.clone(),
-          reward: 180,
-          timeLeft: 55,
-        };
+    let kind: MissionKind;
+    if (forcedKind) {
+      kind = forcedKind;
+    } else if (activeVehicle?.model.kind === 'auto') {
+      kind = 'auto_fare';
+    } else {
+      const cycle: MissionKind[] = ['biryani_delivery', 'street_sprint', 'pearl_courier'];
+      kind = cycle[this.missionCursor % cycle.length];
+      this.missionCursor++;
+    }
 
-    this.setBeaconColor('#ffd15c');
+    const defs: Record<
+      MissionKind,
+      { title: string; baseReward: number; xp: number; time: number; wantedRisk: number }
+    > = {
+      auto_fare: { title: 'Auto-Rickshaw Fare', baseReward: 150, xp: 120, time: 65, wantedRisk: 0 },
+      biryani_delivery: { title: 'Hot Biryani Express', baseReward: 180, xp: 145, time: 55, wantedRisk: 0 },
+      street_sprint: { title: 'Deccan Time Trial', baseReward: 220, xp: 180, time: 42, wantedRisk: 0 },
+      pearl_courier: { title: 'Nizam Pearl Courier', baseReward: 260, xp: 220, time: 52, wantedRisk: 38 },
+    };
+
+    const spec = defs[kind];
+    this.activeMission = {
+      kind,
+      title: spec.title,
+      targetName: dest.name,
+      destination: dest.pos.clone(),
+      reward: Math.round(spec.baseReward * streakMultiplier),
+      xpReward: spec.xp,
+      timeLeft: spec.time,
+      wantedRisk: spec.wantedRisk,
+    };
+
+    this.setBeaconColor(kind === 'pearl_courier' ? '#ff6b57' : '#ffd15c');
     this.beaconGroup.position.copy(this.activeMission.destination);
     return this.activeMission;
   }
@@ -96,7 +119,6 @@ export class MissionSystem {
     onComplete: (mission: ActiveMission) => void,
     onFail: (mission: ActiveMission) => void
   ): void {
-    // Animate floating beacon
     this.beaconDiamond.rotation.y = elapsed * 2.2;
     this.beaconDiamond.position.y = 2.5 + Math.sin(elapsed * 3.5) * 0.28;
     const pulse = 1 + Math.sin(elapsed * 4.5) * 0.08;

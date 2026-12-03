@@ -155,15 +155,20 @@ export class PoliceSystem {
     activeVehicle: DrivableVehicle | null,
     collision: CollisionSystem,
     onBusted: () => void,
-    onPlayerDamaged?: (amount: number) => void
+    onPlayerDamaged?: (amount: number) => void,
+    onEscaped?: (prevStars: number) => void
   ): void {
     // 1. Decay heat if evading without new offenses
     if (this.wantedLevel > 0) {
+      const prevStars = this.wantedLevel;
       if (this.decayPauseTimer > 0) {
         this.decayPauseTimer -= dt;
       } else {
         this.heat = Math.max(0, this.heat - dt * 6.5);
         this.updateStarsFromHeat();
+        if (this.wantedLevel === 0 && prevStars > 0) {
+          onEscaped?.(prevStars);
+        }
       }
     }
 

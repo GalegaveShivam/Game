@@ -16,6 +16,7 @@ import { DiscoverySystem } from './systems/DiscoverySystem';
 import { MissionSystem } from './systems/MissionSystem';
 import { ParticleSystem } from './systems/ParticleSystem';
 import { PoliceSystem } from './systems/PoliceSystem';
+import { ProgressionSystem } from './systems/ProgressionSystem';
 import { WeatherSystem } from './systems/WeatherSystem';
 import type { DrivableVehicle } from './traffic/DrivableVehicle';
 import { TrafficSystem } from './traffic/TrafficSystem';
@@ -43,6 +44,7 @@ class HyderabadGame {
   private combat: CombatSystem;
   private weather: WeatherSystem;
   private collectibles: CollectiblesSystem;
+  private progression: ProgressionSystem;
   private hud: HUD;
 
   private state: GameState = 'menu';
@@ -50,6 +52,7 @@ class HyderabadGame {
   private activeVehicle: DrivableVehicle | null = null;
   private rupees = 300;
   private gpsTarget: { name: string; pos: THREE.Vector3 } | null = null;
+  private chaiBuffTimer = 0;
 
   constructor(container: HTMLElement) {
     this.engine = new Engine(container);
@@ -63,6 +66,7 @@ class HyderabadGame {
     this.combat = new CombatSystem(this.engine.scene);
     this.weather = new WeatherSystem(this.engine.scene);
     this.collectibles = new CollectiblesSystem(this.engine.scene);
+    this.progression = new ProgressionSystem();
 
     this.input = new InputManager(this.engine.renderer.domElement, () => {
       if (this.state === 'playing') {
@@ -92,6 +96,7 @@ class HyderabadGame {
       onCloseAmmuShop: () => this.closeAmmuShop(),
       onPhoneAction: (action) => this.handlePhoneAction(action),
       onClosePhone: () => this.hud.hidePhone(),
+      onResetSave: () => this.handleResetSave(),
     });
 
     this.world = new OldHyderabadWorld(
@@ -116,6 +121,7 @@ class HyderabadGame {
     this.animals = new StreetAnimals(this.engine.scene);
 
     this.hud.setState('menu');
+    this.restoreSavedState();
     this.engine.setUpdateCallback((dt, elapsed) => this.update(dt, elapsed));
     this.engine.start();
 
@@ -138,9 +144,74 @@ class HyderabadGame {
       wantedLevel: this.police.wantedLevel,
       rupees: this.rupees,
       pearls: this.collectibles.getCollectedCount(),
+      xp: this.progression.xp,
+      rank: this.progression.getRankInfo().title,
+      streak: this.progression.streak,
       weather: this.weather.mode,
       timeOfDay: this.engine.getTimeOfDay(),
     };
+  }
+
+  private saveProgress(): void {
+    const ownedWeapons = (Object.keys(this.combat.slots) as WeaponId[]).filter(
+      (id) => this.combat.slots[id].owned
+    );
+    this.progression.save({
+      rupees: this.rupees,
+      xp: this.progression.xp,
+      streak: this.progression.streak,
+      jobsCompleted: this.progression.jobsCompleted,
+      bestStuntMeters: this.progression.bestStuntMeters,
+      discoveredLandmarks: this.world.landmarks.filter((l) => l.discovered).map((l) => l.id),
+      collectedPearls: this.collectibles.pearls.filter((p) => p.collected).map((p) => p.id),
+      ownedWeapons,
+    });
+  }
+
+  private restoreSavedState(): void {
+    const saved = this.progression.load();
+    if (!saved) return;
+    this.rupees = saved.rupees;
+    for (const lm of this.world.landmarks) {
+      if (saved.discoveredLandmarks.includes(lm.id)) lm.discovered = true;
+    }
+    for (const p of this.collectibles.pearls) {
+      if (saved.collectedPearls.includes(p.id)) {
+        p.collected = true;
+        p.mesh.visible = false;
+      }
+    }
+    for (const wId of saved.ownedWeapons) {
+      if (wId !== 'fists') this.combat.grantWeapon(wId);
+    }
+    this.combat.selectSlot('fists');
+  }
+
+  private handleResetSave(): void {
+    this.progression.resetAll();
+    this.rupees = 300;
+    this.gpsTarget = null;
+    for (const lm of this.world.landmarks) lm.discovered = false;
+    for (const p of this.collectibles.pearls) {
+      p.collected = false;
+      p.mesh.visible = true;
+    }
+    for (const id of ['lathi', 'pistol', 'shotgun'] as const) {
+      this.combat.slots[id].owned = false;
+    }
+    this.combat.selectSlot('fists');
+    this.player.setEquippedWeapon('fists');
+    this.resetPlayerPosition();
+    this.hud.showBannerToast('New Game', 'Save Reset', 'Fresh Old Hyderabad start (₹300)');
+  }
+
+  private awardXp(amount: number): void {
+    const res = this.progression.addXp(amount);
+    if (res.leveledUp) {
+      this.audio.playDiscoveryChime();
+      this.hud.showBannerToast('Rank Up!', `Lv.${res.level} ${res.title}`, 'Your reputation across Old Hyderabad grew!');
+    }
+    this.saveProgress();
   }
 
   private toggleWeather() {
@@ -219,7 +290,48 @@ class HyderabadGame {
     if (action === 'toggle_time') {
       const m = this.engine.cycleTimeOfDay();
       this.hud.showBannerToast('Atmosphere', `Time: ${m.toUpperCase()}`, '');
+      return;
     }
+
+    if (action === 'start_job') {
+      if (this.missions.activeMission) {
+        this.hud.showBannerToast('Active Job', this.missions.activeMission.title, 'Finish current job first!');
+      } else {
+        this.triggerStartJob();
+      }
+      this.hud.hidePhone();
+      return;
+    }
+
+    if (action === 'repair_vehicle') {
+      if (!this.activeVehicle) {
+        this.hud.showBannerToast('Mechanic', 'Enter a Vehicle First', 'Sit in any vehicle to repair it.');
+        return;
+      }
+      if (this.rupees < 50) {
+        this.hud.showBannerToast('Mechanic', 'Need ₹50', '');
+        return;
+      }
+      this.rupees -= 50;
+      this.activeVehicle.health = 100;
+      this.activeVehicle.boostCharge = 100;
+      this.audio.playDiscoveryChime();
+      this.saveProgress();
+      this.hud.showBannerToast('Mechanic', 'Vehicle Repaired!', 'Engine 100% & Nitro full');
+      this.hud.hidePhone();
+    }
+  }
+
+  private triggerStartJob(): void {
+    const m = this.missions.startMission(
+      this.activeVehicle,
+      this.progression.getStreakMultiplier()
+    );
+    if (m.wantedRisk > 0) {
+      this.police.reportOffense(m.wantedRisk);
+    }
+    this.audio.playDiscoveryChime();
+    this.hud.showBannerToast('Job Started', m.title, `Head to ${m.targetName} for ₹${m.reward}`);
   }
 
   private startGame(): void {
@@ -326,6 +438,7 @@ class HyderabadGame {
     this.combat.grantWeapon(item);
     this.player.setEquippedWeapon(item);
     this.audio.playDiscoveryChime();
+    this.saveProgress();
     this.hud.refreshAmmuShop(this.rupees, this.combat.slots);
   }
 
@@ -348,9 +461,11 @@ class HyderabadGame {
       this.rupees -= 20;
       this.player.health = Math.min(100, this.player.health + 30);
       this.player.stamina = 100;
+      this.chaiBuffTimer = 30;
+      this.saveProgress();
       this.hud.showModal(
         'Nimrah Cafe — Irani Chai (₹20)',
-        'You enjoy saffron-kissed Irani Chai and warm Osmania biscuits (+30 Health, Full Stamina).'
+        'You enjoy saffron-kissed Irani Chai and warm Osmania biscuits (+30 Health, Full Stamina & 30s Chai Rush!).'
       );
     } else {
       this.hud.showModal('Nimrah Cafe', 'Not enough Rupees (₹20 needed). Complete a Fare or Biryani Delivery job!');
@@ -391,6 +506,7 @@ class HyderabadGame {
   private handleBustedOrWasted(reason: 'busted' | 'wasted'): void {
     const fine = Math.min(this.rupees, 50);
     this.rupees = Math.max(0, this.rupees - fine);
+    this.progression.streak = 0;
     if (this.activeVehicle) {
       this.traffic.releaseVehicle(this.activeVehicle);
       this.activeVehicle = null;
@@ -398,6 +514,7 @@ class HyderabadGame {
     this.police.clearWanted();
     this.player.reset(SPAWN_POS);
     this.cameraController.resetBehindPlayer(this.player.getCameraTarget(this.camTarget), 0);
+    this.saveProgress();
     this.hud.showBannerToast(
       reason === 'busted' ? 'Busted by Hyderabad Police' : 'Recovered',
       reason === 'busted' ? `Fine: ₹${fine}` : 'Osmania Hospital Discharge',
@@ -506,9 +623,12 @@ class HyderabadGame {
           this.activeVehicle?.model.kind === 'auto') &&
         this.input.consumeJustPressed('KeyG')
       ) {
-        const m = this.missions.startMission(this.activeVehicle);
-        this.audio.playDiscoveryChime();
-        this.hud.showBannerToast('Job Started', m.title, `Head to ${m.targetName} for ₹${m.reward}`);
+        this.triggerStartJob();
+      }
+
+      if (this.chaiBuffTimer > 0) {
+        this.chaiBuffTimer = Math.max(0, this.chaiBuffTimer - dt);
+        this.player.stamina = Math.min(100, this.player.stamina + dt * 26);
       }
 
       let drivingFollow: { heading: number; speed: number; extraDist: number } | null = null;
@@ -523,6 +643,19 @@ class HyderabadGame {
             if (strength > 0.55) {
               this.police.reportOffense(18);
             }
+          },
+          (distMeters, airTime) => {
+            const reward = Math.min(180, Math.round(45 + distMeters * 4));
+            this.rupees += reward;
+            const isRecord = distMeters > this.progression.bestStuntMeters;
+            if (isRecord) this.progression.bestStuntMeters = Math.round(distMeters);
+            this.audio.playDiscoveryChime();
+            this.hud.showBannerToast(
+              isRecord ? 'New Stunt Record!' : 'Insane Stunt Jump!',
+              `+${distMeters.toFixed(1)}m Air (+₹${reward})`,
+              `Airtime: ${airTime.toFixed(2)}s • +90 XP`
+            );
+            this.awardXp(90);
           }
         );
         this.player.syncMountedVehicle(dt, this.activeVehicle);
@@ -602,8 +735,9 @@ class HyderabadGame {
         this.hud.showBannerToast(
           'Pearl Collected!',
           `${label} (+₹${reward})`,
-          `${this.collectibles.getCollectedCount()} / ${this.collectibles.pearls.length} Old City Pearls`
+          `${this.collectibles.getCollectedCount()} / ${this.collectibles.pearls.length} Old City Pearls • +150 XP`
         );
+        this.awardXp(150);
       });
 
       this.police.update(
@@ -615,6 +749,17 @@ class HyderabadGame {
         (dmg) => {
           this.player.takeDamage(dmg);
           this.audio.playImpact(0.5);
+        },
+        (prevStars) => {
+          const bonus = prevStars * 75;
+          this.rupees += bonus;
+          this.audio.playDiscoveryChime();
+          this.hud.showBannerToast(
+            'Police Evaded!',
+            `+₹${bonus} Escape Bonus`,
+            `Cleared ${prevStars}★ Wanted Heat • +120 XP`
+          );
+          this.awardXp(120);
         }
       );
 
@@ -624,15 +769,20 @@ class HyderabadGame {
         this.player.position,
         (completed) => {
           this.rupees += completed.reward;
+          this.progression.streak += 1;
+          this.progression.jobsCompleted += 1;
           this.audio.playDiscoveryChime();
           this.hud.showBannerToast(
             'Job Complete!',
             `+₹${completed.reward} Earned`,
-            `${completed.title} finished at ${completed.targetName}`
+            `${completed.title} finished • Streak x${this.progression.getStreakMultiplier().toFixed(2)}`
           );
+          this.awardXp(completed.xpReward);
         },
         () => {
-          this.hud.showBannerToast('Job Expired', 'Time Ran Out', 'Head back to the green beacon to try again.');
+          this.progression.streak = 0;
+          this.saveProgress();
+          this.hud.showBannerToast('Job Expired', 'Time Ran Out', 'Streak reset — try again at the green beacon.');
         }
       );
 
@@ -675,6 +825,7 @@ class HyderabadGame {
         (lm) => {
           this.audio.playDiscoveryChime();
           this.hud.showDiscoveryToast(lm);
+          this.awardXp(100);
         }
       );
 
@@ -703,6 +854,7 @@ class HyderabadGame {
         this.engine.renderer.domElement.clientHeight
       );
 
+      const rank = this.progression.getRankInfo();
       this.hud.update({
         playerPos: this.player.position,
         cameraYaw: this.cameraController.yaw,
@@ -731,6 +883,10 @@ class HyderabadGame {
         pearlsFound: this.collectibles.getCollectedCount(),
         totalPearls: this.collectibles.pearls.length,
         gpsTarget: this.gpsTarget,
+        rankTitle: rank.title,
+        rankLevel: rank.level,
+        rankProgressPct: rank.progressPct,
+        streakMultiplier: this.progression.getStreakMultiplier(),
       });
     }
   }

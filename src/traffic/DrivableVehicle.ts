@@ -18,6 +18,10 @@ export class DrivableVehicle {
 
   // Residual knockback velocity when bumped by heavier vehicles
   private knockVel = new THREE.Vector2(0, 0);
+  private verticalVel = 0;
+  private isAirborne = false;
+  private airTime = 0;
+  private airStartPos = new THREE.Vector3();
   private rollAngle = 0;
   private pitchAngle = 0;
   private prevAccel = 0;
@@ -65,7 +69,8 @@ export class DrivableVehicle {
     input: InputManager,
     collision: CollisionSystem,
     otherVehicles: readonly DrivableVehicle[],
-    onCollisionImpact?: (strength: number) => void
+    onCollisionImpact?: (strength: number) => void,
+    onStuntLanded?: (distanceMeters: number, airTime: number) => void
   ): void {
     const spec = this.model.spec;
 
@@ -80,15 +85,16 @@ export class DrivableVehicle {
       (input.isKeyDown('ShiftLeft') || input.isKeyDown('ShiftRight')) &&
       this.model.kind !== 'cycle' &&
       throttle > 0;
-    this.isBoosting = wantsBoost && this.boostCharge > 4;
+    this.isBoosting = wantsBoost && this.boostCharge > 4 && this.health > 20;
     if (this.isBoosting) {
       this.boostCharge = Math.max(0, this.boostCharge - dt * 32);
     } else {
       this.boostCharge = Math.min(100, this.boostCharge + dt * 14);
     }
 
-    const activeMaxSpeed = this.isBoosting ? spec.maxSpeed * 1.32 : spec.maxSpeed;
-    const activeAccel = this.isBoosting ? spec.accel * 1.55 : spec.accel;
+    const damagePenalty = this.health <= 20 ? 0.52 : 1.0;
+    const activeMaxSpeed = (this.isBoosting ? spec.maxSpeed * 1.32 : spec.maxSpeed) * damagePenalty;
+    const activeAccel = (this.isBoosting ? spec.accel * 1.55 : spec.accel) * damagePenalty;
 
     const prevSpeed = this.forwardSpeed;
     if (handbrake) {
@@ -224,9 +230,45 @@ export class DrivableVehicle {
       }
     }
 
-    // Smooth ground height following (streets -> sidewalks / Charminar plinth)
+    // Parabolic ground & stunt-jump tracking
+    const prevY = this.position.y;
     const groundY = collision.getGroundHeight(this.position.x, this.position.z, this.position.y, 0.55);
-    this.position.y += (groundY - this.position.y) * Math.min(1, dt * 15);
+
+    if (groundY > prevY + 0.04 && Math.abs(this.forwardSpeed) > 6) {
+      // Climbing ramp -> impart upward launch velocity!
+      this.verticalVel = Math.max(this.verticalVel, Math.abs(this.forwardSpeed) * 0.24);
+      this.position.y = groundY;
+    } else if (this.position.y > groundY + 0.08 || this.verticalVel > 0.1) {
+      if (!this.isAirborne) {
+        this.isAirborne = true;
+        this.airTime = 0;
+        this.airStartPos.copy(this.position);
+      }
+      this.airTime += dt;
+      this.verticalVel -= 19.5 * dt;
+      this.position.y += this.verticalVel * dt;
+
+      if (this.position.y <= groundY) {
+        this.position.y = groundY;
+        this.verticalVel = 0;
+        if (this.isAirborne) {
+          const dist = Math.hypot(
+            this.position.x - this.airStartPos.x,
+            this.position.z - this.airStartPos.z
+          );
+          if (this.airTime >= 0.42 && dist >= 5.5) {
+            onStuntLanded?.(dist, this.airTime);
+          }
+          this.isAirborne = false;
+          this.airTime = 0;
+        }
+      }
+    } else {
+      this.position.y += (groundY - this.position.y) * Math.min(1, dt * 18);
+      this.verticalVel = 0;
+      this.isAirborne = false;
+      this.airTime = 0;
+    }
 
     // Suspension pitch & body roll / cycle lean
     const speedRatio = Math.min(1, Math.abs(this.forwardSpeed) / spec.maxSpeed);

@@ -496,6 +496,28 @@ canvas.webgl-canvas {
   background: linear-gradient(90deg, #3b82f6, #60c5ff);
 }
 
+.rank-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--gold-soft);
+  margin-top: 2px;
+}
+
+.xp-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e6b85c, #ffd97d);
+  transition: width 0.2s ease;
+}
+
 .weapon-bar {
   position: absolute;
   bottom: 62px;

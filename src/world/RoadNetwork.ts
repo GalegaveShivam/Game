@@ -136,6 +136,15 @@ export class RoadNetwork {
     collision.addGroundSurface(63.0, 65.2, 2.4, 6.0, 0.9);
     collision.addGroundSurface(65.2, 67.3, 2.4, 6.0, 1.32);
 
+    // Second Stunt Jump Ramp on Patthar Gatti North (x = -4.2, z = -48)
+    const ramp2 = rampGroup.clone();
+    ramp2.position.set(-4.2, 0, -48);
+    ramp2.rotation.y = Math.PI * 0.5;
+    this.group.add(ramp2);
+    collision.addGroundSurface(-6.0, -2.4, -44.8, -47.0, 0.45);
+    collision.addGroundSurface(-6.0, -2.4, -47.0, -49.2, 0.9);
+    collision.addGroundSurface(-6.0, -2.4, -49.2, -51.3, 1.32);
+
     // 6. Raised Sidewalks along the four main avenues (elevation 0.18m)
     const sidewalkHeight = 0.18;
     const sidewalkSegments: Array<[number, number, number, number]> = [
