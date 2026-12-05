@@ -27,6 +27,10 @@ export class ThirdPersonCamera {
     return this.viewMode;
   }
 
+  public applyRecoil(pitchKick: number): void {
+    this.pitch = Math.max(this.minPitch, Math.min(this.maxPitch, this.pitch - pitchKick));
+  }
+
   public update(
     dt: number,
     camera: THREE.PerspectiveCamera,

@@ -83,6 +83,9 @@ export class PlayerController {
   public triggerMeleeAttack(): void {
     this.meleeTimer = 0.28;
     this.meleeCombo = (this.meleeCombo + 1) % 2;
+    // Subtle forward step-in lunge into punch/lathi swing
+    this.velocity.x += -Math.sin(this.yaw) * 2.2;
+    this.velocity.z += -Math.cos(this.yaw) * 2.2;
   }
 
   public takeDamage(amount: number): void {
@@ -167,7 +170,7 @@ export class PlayerController {
       return;
     }
 
-    if (vehicle.model.kind === 'bike') {
+    if (vehicle.model.kind === 'bike' || vehicle.model.kind === 'sportbike') {
       this.rootBody.position.set(0, -0.82, 0.02);
       this.torsoGroup.rotation.set(-0.24 - speedRatio * 0.08, 0, -steer * 0.08);
       this.headGroup.rotation.set(0.22, -steer * 0.15, 0);
@@ -374,10 +377,15 @@ export class PlayerController {
     }
 
     // Gun aiming or punch / lathi swing pose override
-    if (this.equippedWeapon === 'pistol' || this.equippedWeapon === 'shotgun') {
-      this.rightShoulder.rotation.set(1.32, 0.08, -0.06);
+    if (
+      this.equippedWeapon === 'pistol' ||
+      this.equippedWeapon === 'shotgun' ||
+      this.equippedWeapon === 'ak47' ||
+      this.equippedWeapon === 'rpg'
+    ) {
+      this.rightShoulder.rotation.set(1.34, 0.06, -0.06);
       this.rightElbow.rotation.set(0.22, 0, 0);
-      if (this.equippedWeapon === 'shotgun') {
+      if (this.equippedWeapon !== 'pistol') {
         this.leftShoulder.rotation.set(1.18, -0.24, 0.14);
         this.leftElbow.rotation.set(0.48, 0, 0);
       }
@@ -400,12 +408,18 @@ export class PlayerController {
     const metalMat = new THREE.MeshStandardMaterial({ color: '#272a2e', roughness: 0.35, metalness: 0.75 });
     const gripMat = new THREE.MeshStandardMaterial({ color: '#452b1a', roughness: 0.8 });
 
-    // Bamboo Lathi
+    // Electrified Shock Lathi
     const lathi = new THREE.Group();
-    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 1.35, 8), woodMat);
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.027, 1.42, 8), woodMat);
     staff.rotation.x = Math.PI * 0.5;
-    staff.position.set(0, -0.25, -0.45);
-    lathi.add(staff);
+    staff.position.set(0, -0.25, -0.48);
+    const shockTip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 0.24, 8),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 1.4 })
+    );
+    shockTip.rotation.x = Math.PI * 0.5;
+    shockTip.position.set(0, -0.25, -1.08);
+    lathi.add(staff, shockTip);
     lathi.visible = false;
     this.rightElbow.add(lathi);
     this.weaponMeshes.lathi = lathi;
@@ -422,7 +436,7 @@ export class PlayerController {
     this.rightElbow.add(pistol);
     this.weaponMeshes.pistol = pistol;
 
-    // Pump Shotgun
+    // Combat Riot Shotgun
     const shotgun = new THREE.Group();
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.72, 8), metalMat);
     barrel.rotation.x = Math.PI * 0.5;
@@ -436,6 +450,43 @@ export class PlayerController {
     shotgun.visible = false;
     this.rightElbow.add(shotgun);
     this.weaponMeshes.shotgun = shotgun;
+
+    // AK-47 Assault Rifle
+    const ak47 = new THREE.Group();
+    const akRec = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.34), metalMat);
+    akRec.position.set(0, -0.24, -0.16);
+    const akBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.44, 8), metalMat);
+    akBarrel.rotation.x = Math.PI * 0.5;
+    akBarrel.position.set(0, -0.23, -0.52);
+    const akHandguard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.065, 0.24), woodMat);
+    akHandguard.position.set(0, -0.24, -0.4);
+    const akStock = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.28), woodMat);
+    akStock.position.set(0, -0.26, 0.12);
+    const akMag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.075), metalMat);
+    akMag.position.set(0, -0.36, -0.24);
+    akMag.rotation.x = -0.32;
+    ak47.add(akRec, akBarrel, akHandguard, akStock, akMag);
+    ak47.visible = false;
+    this.rightElbow.add(ak47);
+    this.weaponMeshes.ak47 = ak47;
+
+    // RPG-7 Rocket Launcher
+    const rpg = new THREE.Group();
+    const oliveMat = new THREE.MeshStandardMaterial({ color: '#394f34', roughness: 0.6, metalness: 0.35 });
+    const warheadMat = new THREE.MeshStandardMaterial({ color: '#7a2c22', roughness: 0.4, metalness: 0.4 });
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 1.05, 10), oliveMat);
+    tube.rotation.x = Math.PI * 0.5;
+    tube.position.set(0, -0.18, -0.28);
+    const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.28, 10), warheadMat);
+    warhead.rotation.x = -Math.PI * 0.5;
+    warhead.position.set(0, -0.18, -0.92);
+    const tailBell = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.2, 10), metalMat);
+    tailBell.rotation.x = Math.PI * 0.5;
+    tailBell.position.set(0, -0.18, 0.28);
+    rpg.add(tube, warhead, tailBell);
+    rpg.visible = false;
+    this.rightElbow.add(rpg);
+    this.weaponMeshes.rpg = rpg;
   }
 
   private resetJoints(): void {

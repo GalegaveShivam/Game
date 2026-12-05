@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 
-export type VehicleKind = 'auto' | 'car' | 'cycle' | 'bike' | 'bus';
+export type VehicleKind =
+  | 'auto'
+  | 'car'
+  | 'cycle'
+  | 'bike'
+  | 'bus'
+  | 'police'
+  | 'supercar'
+  | 'jeep'
+  | 'sportbike'
+  | 'truck';
 
 export interface VehiclePhysicsSpec {
   mass: number;
@@ -882,6 +892,7 @@ export function createPolicePatrolCar(): {
 } {
   const vehicle = createSedanCar('#f2f4f7', 'HYD POLICE');
   const blueStripeMat = new THREE.MeshStandardMaterial({ color: '#1b3f7a', roughness: 0.35 });
+  const bullbarMat = new THREE.MeshStandardMaterial({ color: '#1c1f24', roughness: 0.4, metalness: 0.75 });
   const redMat = new THREE.MeshStandardMaterial({
     color: '#ff2b2b',
     emissive: '#ff1a1a',
@@ -893,12 +904,14 @@ export function createPolicePatrolCar(): {
     emissiveIntensity: 0.2,
   });
 
-  // Police side stripe & hood crest
+  // Police side stripe, cyan aura strip & armored front bullbar
   for (const sx of [-0.9, 0.9]) {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 3.6), blueStripeMat);
     stripe.position.set(sx, 0.66, 0);
     vehicle.bodyTiltGroup.add(stripe);
   }
+  const bullbar = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.34, 0.16), bullbarMat);
+  bullbar.position.set(0, 0.56, 2.08);
   const roofBar = new THREE.Mesh(
     new THREE.BoxGeometry(0.95, 0.08, 0.22),
     new THREE.MeshStandardMaterial({ color: '#222428' })
@@ -908,9 +921,340 @@ export function createPolicePatrolCar(): {
   redBeacon.position.set(-0.26, 1.58, -0.1);
   const blueBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.2), blueMat);
   blueBeacon.position.set(0.26, 1.58, -0.1);
-  vehicle.bodyTiltGroup.add(roofBar, redBeacon, blueBeacon);
-  vehicle.displayName = 'Hyderabad Police PCR';
-  vehicle.spec.maxSpeed = 24.5;
+  vehicle.bodyTiltGroup.add(bullbar, roofBar, redBeacon, blueBeacon);
+
+  vehicle.kind = 'police';
+  vehicle.displayName = 'Hyderabad Police Interceptor';
+  vehicle.spec.mass = 3200;
+  vehicle.spec.maxSpeed = 34.0;
+  vehicle.spec.accel = 18.0;
+  vehicle.spec.brakeDecel = 28.0;
+  vehicle.spec.turnRate = 2.35;
 
   return { vehicle, redBeacon, blueBeacon };
+}
+
+export function createSupercar(color = '#f05a1a', plateText = 'TS 09 GT'): BuiltVehicle {
+  const root = new THREE.Group();
+  const bodyTiltGroup = new THREE.Group();
+  root.add(bodyTiltGroup);
+
+  const paintMat = new THREE.MeshStandardMaterial({ color, roughness: 0.18, metalness: 0.55 });
+  const carbonMat = new THREE.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.45, metalness: 0.4 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#192a38',
+    roughness: 0.1,
+    metalness: 0.35,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const headMat = new THREE.MeshStandardMaterial({ color: '#eef9ff', emissive: '#9ee6ff', emissiveIntensity: 0.85 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: '#ff2424', emissive: '#d11212', emissiveIntensity: 0.75 });
+
+  // Wide low-slung wedge body
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.46, 4.25), paintMat);
+  chassis.position.set(0, 0.48, 0);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+
+  const frontSplitter = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.08, 0.45), carbonMat);
+  frontSplitter.position.set(0, 0.26, 2.02);
+
+  // Twin racing stripes
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.48, 4.18), carbonMat);
+  stripe.position.set(0, 0.49, 0.01);
+
+  // Teardrop canopy cabin
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.42, 1.85), glassMat);
+  cabin.position.set(0, 0.86, -0.18);
+  const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.08, 1.45), paintMat);
+  roofCap.position.set(0, 1.09, -0.22);
+
+  // Rear GT Wing Spoiler & pylons
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.06, 0.36), carbonMat);
+  wing.position.set(0, 1.04, -1.92);
+  for (const px of [-0.55, 0.55]) {
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.22), carbonMat);
+    pylon.position.set(px, 0.86, -1.9);
+    bodyTiltGroup.add(pylon);
+  }
+
+  for (const lx of [-0.68, 0.68]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.08), headMat);
+    hl.position.set(lx, 0.5, 2.13);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.08), tailMat);
+    tl.position.set(lx, 0.54, -2.13);
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 8), carbonMat);
+    exhaust.rotation.x = Math.PI * 0.5;
+    exhaust.position.set(lx * 0.5, 0.3, -2.14);
+    bodyTiltGroup.add(hl, tl, exhaust);
+  }
+
+  const fPlate = createPlateMesh(plateText, '#ffffff', '#111');
+  fPlate.position.set(0, 0.36, 2.15);
+  const rPlate = createPlateMesh(plateText, '#ffffff', '#111');
+  rPlate.rotation.y = Math.PI;
+  rPlate.position.set(0, 0.42, -2.15);
+
+  const steeringWheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 6, 14), carbonMat);
+  steeringWheel.position.set(-0.34, 0.72, 0.42);
+  steeringWheel.rotation.x = 0.35;
+
+  bodyTiltGroup.add(chassis, frontSplitter, stripe, cabin, roofCap, wing, fPlate, rPlate, steeringWheel);
+
+  const flPivot = new THREE.Group();
+  flPivot.position.set(-0.92, 0.33, 1.32);
+  const fl = createCarWheel(0.33, 0.26);
+  flPivot.add(fl);
+
+  const frPivot = new THREE.Group();
+  frPivot.position.set(0.92, 0.33, 1.32);
+  const fr = createCarWheel(0.33, 0.26);
+  frPivot.add(fr);
+
+  const rl = createCarWheel(0.34, 0.28);
+  rl.position.set(-0.92, 0.34, -1.32);
+  const rr = createCarWheel(0.34, 0.28);
+  rr.position.set(0.92, 0.34, -1.32);
+
+  root.add(flPivot, frPivot, rl, rr);
+
+  return {
+    kind: 'supercar',
+    displayName: 'Deccan GT Supercar',
+    root,
+    bodyTiltGroup,
+    frontSteerPivots: [flPivot, frPivot],
+    spinWheels: [fl, fr, rl, rr],
+    steeringWheel,
+    spec: {
+      mass: 1380,
+      maxSpeed: 37.5,
+      reverseSpeed: 9.0,
+      accel: 19.5,
+      brakeDecel: 28.0,
+      coastDrag: 2.2,
+      turnRate: 2.35,
+      wheelBase: 2.64,
+      wheelRadius: 0.33,
+      collisionRadius: 1.5,
+      rollFactor: 0.08,
+      pitchFactor: 0.035,
+      leanIntoTurn: false,
+      driverSeatOffset: new THREE.Vector3(-0.34, 0.52, -0.1),
+    },
+  };
+}
+
+export function createOffroadJeep(color = '#244732', plateText = 'TS 09 4X4'): BuiltVehicle {
+  const root = new THREE.Group();
+  const bodyTiltGroup = new THREE.Group();
+  root.add(bodyTiltGroup);
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.18 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.8 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#7ea2b8', roughness: 0.15, transparent: true, opacity: 0.5 });
+  const headMat = new THREE.MeshStandardMaterial({ color: '#fff7dd', emissive: '#ffdf88', emissiveIntensity: 0.65 });
+
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.72, 3.85), bodyMat);
+  lowerBody.position.set(0, 0.84, 0);
+  lowerBody.castShadow = true;
+  lowerBody.receiveShadow = true;
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.68, 2.25), trimMat);
+  cabin.position.set(0, 1.5, -0.45);
+  cabin.castShadow = true;
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.56, 0.08), glassMat);
+  windshield.position.set(0, 1.48, 0.68);
+  windshield.rotation.x = -0.12;
+
+  const bullbar = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.35, 0.18), trimMat);
+  bullbar.position.set(0, 0.72, 1.98);
+
+  // Spare tire on rear door
+  const spare = createCarWheel(0.39, 0.24);
+  spare.rotation.y = Math.PI * 0.5;
+  spare.position.set(0, 0.96, -2.02);
+
+  // Roof light bar
+  const roofRack = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.08, 1.8), trimMat);
+  roofRack.position.set(0, 1.88, -0.45);
+  for (const lx of [-0.55, 0, 0.55]) {
+    const fog = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 10), headMat);
+    fog.rotation.x = Math.PI * 0.5;
+    fog.position.set(lx, 1.96, 0.44);
+    bodyTiltGroup.add(fog);
+  }
+  for (const lx of [-0.62, 0.62]) {
+    const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), headMat);
+    hl.rotation.x = Math.PI * 0.5;
+    hl.position.set(lx, 0.88, 1.94);
+    bodyTiltGroup.add(hl);
+  }
+
+  const fPlate = createPlateMesh(plateText, '#f2c94c');
+  fPlate.position.set(0, 0.52, 2.02);
+  const steeringWheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 6, 14), trimMat);
+  steeringWheel.position.set(-0.42, 1.18, 0.45);
+  steeringWheel.rotation.x = 0.4;
+
+  bodyTiltGroup.add(lowerBody, cabin, windshield, bullbar, spare, roofRack, fPlate, steeringWheel);
+
+  const flPivot = new THREE.Group();
+  flPivot.position.set(-0.92, 0.42, 1.3);
+  const fl = createCarWheel(0.42, 0.28);
+  flPivot.add(fl);
+
+  const frPivot = new THREE.Group();
+  frPivot.position.set(0.92, 0.42, 1.3);
+  const fr = createCarWheel(0.42, 0.28);
+  frPivot.add(fr);
+
+  const rl = createCarWheel(0.42, 0.28);
+  rl.position.set(-0.92, 0.42, -1.25);
+  const rr = createCarWheel(0.42, 0.28);
+  rr.position.set(0.92, 0.42, -1.25);
+
+  root.add(flPivot, frPivot, rl, rr);
+
+  return {
+    kind: 'jeep',
+    displayName: 'Nizam 4x4 Thar SUV',
+    root,
+    bodyTiltGroup,
+    frontSteerPivots: [flPivot, frPivot],
+    spinWheels: [fl, fr, rl, rr],
+    steeringWheel,
+    spec: {
+      mass: 2450,
+      maxSpeed: 26.5,
+      reverseSpeed: 7.5,
+      accel: 14.5,
+      brakeDecel: 22.0,
+      coastDrag: 2.5,
+      turnRate: 2.1,
+      wheelBase: 2.55,
+      wheelRadius: 0.42,
+      collisionRadius: 1.55,
+      rollFactor: 0.14,
+      pitchFactor: 0.055,
+      leanIntoTurn: false,
+      driverSeatOffset: new THREE.Vector3(-0.42, 0.96, 0.02),
+    },
+  };
+}
+
+export function createSportBike(color = '#00a86b', plateText = 'TS 09 RR'): BuiltVehicle {
+  const bike = createMotorbike(color, plateText);
+  const aeroMat = new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.45 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: '#11161c', roughness: 0.15, transparent: true, opacity: 0.8 });
+  const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.62), aeroMat);
+  fairing.position.set(0, 0.72, 0.46);
+  fairing.rotation.x = 0.22;
+  const windscreen = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.06), visorMat);
+  windscreen.position.set(0, 0.96, 0.56);
+  windscreen.rotation.x = -0.55;
+  bike.bodyTiltGroup.add(fairing, windscreen);
+
+  bike.kind = 'sportbike';
+  bike.displayName = 'Hi-Tech Ninja Superbike';
+  bike.spec.maxSpeed = 33.5;
+  bike.spec.accel = 18.5;
+  bike.spec.turnRate = 2.75;
+  bike.spec.rollFactor = 0.36;
+  return bike;
+}
+
+export function createHeavyTruck(plateText = 'TS 09 TR'): BuiltVehicle {
+  const root = new THREE.Group();
+  const bodyTiltGroup = new THREE.Group();
+  root.add(bodyTiltGroup);
+
+  const cabMat = new THREE.MeshStandardMaterial({ color: '#d97b1e', roughness: 0.42, metalness: 0.15 });
+  const bedMat = new THREE.MeshStandardMaterial({ color: '#2b4d70', roughness: 0.65 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#784824', roughness: 0.85 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#202226', roughness: 0.75 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#7098ad', roughness: 0.18, transparent: true, opacity: 0.52 });
+  const headMat = new THREE.MeshStandardMaterial({ color: '#fff8de', emissive: '#ffde8a', emissiveIntensity: 0.55 });
+
+  // Heavy chassis frame
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.3, 7.2), trimMat);
+  frame.position.set(0, 0.58, 0);
+  frame.castShadow = true;
+
+  // Decorated Cab
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.24, 1.68, 2.15), cabMat);
+  cab.position.set(0, 1.56, 2.38);
+  cab.castShadow = true;
+  const cabWindshield = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.72, 0.08), glassMat);
+  cabWindshield.position.set(0, 1.78, 3.46);
+  const cabCrown = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.28, 0.35), bedMat);
+  cabCrown.position.set(0, 2.52, 3.18);
+
+  // Cargo flatbed & side walls
+  const cargoBed = new THREE.Mesh(new THREE.BoxGeometry(2.34, 1.35, 4.7), bedMat);
+  cargoBed.position.set(0, 1.4, -1.18);
+  cargoBed.castShadow = true;
+  const tarpTop = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.35, 4.6), woodMat);
+  tarpTop.position.set(0, 2.2, -1.18);
+
+  const banner = createPlateMesh('HORN OK PLEASE', '#f7cf3e', '#a81212');
+  banner.scale.set(3.2, 2.1, 1);
+  banner.rotation.y = Math.PI;
+  banner.position.set(0, 1.25, -3.55);
+
+  const fPlate = createPlateMesh(plateText, '#f2c94c');
+  fPlate.position.set(0, 0.62, 3.56);
+  for (const lx of [-0.82, 0.82]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), headMat);
+    hl.position.set(lx, 0.92, 3.48);
+    bodyTiltGroup.add(hl);
+  }
+  const fBumper = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.28, 0.22), trimMat);
+  fBumper.position.set(0, 0.56, 3.5);
+
+  bodyTiltGroup.add(frame, cab, cabWindshield, cabCrown, cargoBed, tarpTop, banner, fPlate, fBumper);
+
+  const flPivot = new THREE.Group();
+  flPivot.position.set(-1.05, 0.48, 2.35);
+  const fl = createCarWheel(0.48, 0.3);
+  flPivot.add(fl);
+
+  const frPivot = new THREE.Group();
+  frPivot.position.set(1.05, 0.48, 2.35);
+  const fr = createCarWheel(0.48, 0.3);
+  frPivot.add(fr);
+
+  const rl = createCarWheel(0.48, 0.34);
+  rl.position.set(-1.05, 0.48, -1.85);
+  const rr = createCarWheel(0.48, 0.34);
+  rr.position.set(1.05, 0.48, -1.85);
+
+  root.add(flPivot, frPivot, rl, rr);
+
+  return {
+    kind: 'truck',
+    displayName: 'Deccan Highway Truck',
+    root,
+    bodyTiltGroup,
+    frontSteerPivots: [flPivot, frPivot],
+    spinWheels: [fl, fr, rl, rr],
+    spec: {
+      mass: 6800,
+      maxSpeed: 21.0,
+      reverseSpeed: 5.5,
+      accel: 9.0,
+      brakeDecel: 18.0,
+      coastDrag: 2.5,
+      turnRate: 1.5,
+      wheelBase: 4.2,
+      wheelRadius: 0.48,
+      collisionRadius: 2.35,
+      rollFactor: 0.06,
+      pitchFactor: 0.035,
+      leanIntoTurn: false,
+      driverSeatOffset: new THREE.Vector3(-0.58, 1.28, 2.35),
+    },
+  };
 }

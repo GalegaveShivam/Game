@@ -14,6 +14,7 @@ export class Engine {
   private sunsetTex!: THREE.CanvasTexture;
   private nightTex!: THREE.CanvasTexture;
   private timeOfDay: TimeOfDay = 'day';
+  private zombieAtmosphere = false;
 
   private container: HTMLElement;
   private clock = new THREE.Clock();
@@ -123,6 +124,26 @@ export class Engine {
       this.renderer.toneMappingExposure = 1.15;
     }
     this.skyMat.needsUpdate = true;
+    if (this.zombieAtmosphere) {
+      this.applyZombieOverlay();
+    }
+  }
+
+  public setZombieAtmosphere(enabled: boolean): void {
+    this.zombieAtmosphere = enabled;
+    this.setTimeOfDay(this.timeOfDay);
+  }
+
+  private applyZombieOverlay(): void {
+    const fog = this.scene.fog as THREE.FogExp2;
+    this.scene.background = new THREE.Color('#263329');
+    fog.color.set('#2a3d2f');
+    fog.density = 0.0054;
+    this.hemiLight.color.set('#76ad7e');
+    this.hemiLight.groundColor.set('#241c1a');
+    this.hemiLight.intensity = 0.65;
+    this.sunLight.color.set('#d97d4f');
+    this.sunLight.intensity = 1.1;
   }
 
   public setUpdateCallback(cb: (dt: number, elapsed: number) => void): void {

@@ -20,11 +20,12 @@ export interface HudCallbacks {
   onToggleRadio: () => boolean;
   onSensitivityChange: (scale: number) => void;
   onSelectWeapon: (id: WeaponId) => void;
-  onBuyAmmuItem: (item: 'lathi' | 'pistol' | 'shotgun' | 'armor') => void;
+  onBuyAmmuItem: (item: 'lathi' | 'pistol' | 'shotgun' | 'ak47' | 'rpg' | 'armor') => void;
   onCloseAmmuShop: () => void;
   onPhoneAction: (action: string) => void;
   onClosePhone: () => void;
   onResetSave: () => void;
+  onToggleZombieMode: () => boolean;
 }
 
 export interface HudUpdateData {
@@ -41,6 +42,8 @@ export interface HudUpdateData {
   armor: number;
   rupees: number;
   wantedLevel: number;
+  policeEvading: boolean;
+  policeForgetProgress: number;
   bustProgress: number;
   activeMission: ActiveMission | null;
   nearMissionStart: boolean;
@@ -59,6 +62,10 @@ export interface HudUpdateData {
   rankLevel: number;
   rankProgressPct: number;
   streakMultiplier: number;
+  zombieActive: boolean;
+  zombieWave: number;
+  zombieKills: number;
+  policeSuperPower: boolean;
 }
 
 export class HUD {
@@ -92,6 +99,9 @@ export class HUD {
   private viewBtnHud: HTMLButtonElement;
   private radioBtnHud: HTMLButtonElement;
   private phoneBtnHud: HTMLButtonElement;
+  private zombieBtnHud: HTMLButtonElement;
+  private zombieBadgeEl: HTMLElement;
+  private speedoHintEl: HTMLElement;
   private minimapCanvas: HTMLCanvasElement;
   private minimapCtx: CanvasRenderingContext2D;
   private speechLayerEl: HTMLElement;
@@ -117,7 +127,7 @@ export class HUD {
   private crosshairEl: HTMLElement;
   private ammuModalEl: HTMLElement;
   private ammuBalanceEl: HTMLElement;
-  private ammuBuyBtns: Record<'lathi' | 'pistol' | 'shotgun' | 'armor', HTMLButtonElement>;
+  private ammuBuyBtns: Record<'lathi' | 'pistol' | 'shotgun' | 'ak47' | 'rpg' | 'armor', HTMLButtonElement>;
   private phoneModalEl: HTMLElement;
 
   private toastTimer: number | null = null;
@@ -141,9 +151,10 @@ export class HUD {
           <div class="controls-grid">
             <div class="control-item"><span class="kbd">WASD</span> Move / Drive</div>
             <div class="control-item"><span class="kbd">Mouse</span> Rotate Camera</div>
-            <div class="control-item"><span class="kbd">Q / Click</span> Punch / Shoot</div>
-            <div class="control-item"><span class="kbd">1 - 4</span> Switch Weapon</div>
-            <div class="control-item"><span class="kbd">F</span> Drive / Exit Vehicle</div>
+            <div class="control-item"><span class="kbd">Q / Click</span> Attack / Fire</div>
+            <div class="control-item"><span class="kbd">1 - 6</span> Switch Weapon</div>
+            <div class="control-item"><span class="kbd">F</span> Drive / Hijack Police</div>
+            <div class="control-item"><span class="kbd">K</span> Zombie Apocalypse</div>
             <div class="control-item"><span class="kbd">M</span> Open Hyd-Phone</div>
             <div class="control-item"><span class="kbd">E</span> Inspect / Ammu-Nation</div>
             <div class="control-item"><span class="kbd">T / V / Z</span> Time / Rain / 1st Cam</div>
@@ -187,7 +198,7 @@ export class HUD {
           <div class="stats-top-row">
             <div id="hud-wallet" class="wallet-badge">₹ 300</div>
             <div id="hud-stars" class="wanted-stars">
-              <span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span>
+              <span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span>
             </div>
           </div>
           <div class="stat-bar-row">
@@ -225,18 +236,18 @@ export class HUD {
             <div class="minimap-compass">N</div>
           </div>
           <div class="hud-buttons">
-            <button id="btn-time-hud" class="hud-pill-btn">Time: Day (T)</button>
-            <button id="btn-weather-hud" class="hud-pill-btn">Rain: Off (V)</button>
+            <button id="btn-time-hud" class="hud-pill-btn">Day (T)</button>
+            <button id="btn-weather-hud" class="hud-pill-btn">Rain (V)</button>
+            <button id="btn-view-hud" class="hud-pill-btn">3rd (Z)</button>
           </div>
           <div class="hud-buttons">
-            <button id="btn-view-hud" class="hud-pill-btn">Cam: 3rd (Z)</button>
-            <button id="btn-radio-hud" class="hud-pill-btn">Radio: Off (R)</button>
-          </div>
-          <div class="hud-buttons">
+            <button id="btn-zombie-hud" class="hud-pill-btn">☠ Zombies (K)</button>
             <button id="btn-phone-hud" class="hud-pill-btn">Phone (M)</button>
-            <button id="btn-mute-hud" class="hud-pill-btn">Sound: On</button>
+            <button id="btn-radio-hud" class="hud-pill-btn">Radio (R)</button>
+            <button id="btn-mute-hud" class="hud-pill-btn">Sound</button>
             <button id="btn-pause-hud" class="hud-pill-btn">Pause</button>
           </div>
+          <div id="zombie-badge" class="hidden" style="background: rgba(24, 58, 30, 0.9); border: 1px solid #4ade80; border-radius: 8px; padding: 5px 10px; font-size: 11px; font-weight: 700; color: #86efac; text-align: center;">☣ WAVE 1 • 0 KILLS</div>
         </div>
 
         <div id="discovery-toast" class="discovery-toast">
@@ -265,7 +276,7 @@ export class HUD {
         <div id="speedometer-card" class="speedometer-card hidden">
           <div id="speedometer-vehicle" class="speedometer-vehicle">Hyderabad Auto-Rickshaw</div>
           <div class="speedometer-value"><span id="speedometer-num">0</span><span class="speedometer-unit">km/h</span> <span id="speedometer-health" style="font-size:11px; color:#6be09a; margin-left:6px;">ENG 100%</span></div>
-          <div class="speedometer-hint"><span class="kbd">Shift</span> Nitro · <span class="kbd">F</span> Exit · <span class="kbd">Space</span> Brake · <span class="kbd">H</span> Horn</div>
+          <div id="speedometer-hint" class="speedometer-hint"><span class="kbd">Shift</span> Nitro · <span class="kbd">F</span> Exit · <span class="kbd">Space</span> Brake · <span class="kbd">H</span> Horn</div>
         </div>
 
         <div id="landmark-modal" class="landmark-modal hidden">
@@ -278,9 +289,10 @@ export class HUD {
 
         <div class="controls-bar">
           <span><span class="kbd">WASD</span> Move/Drive</span>
-          <span><span class="kbd">Q/Click</span> Punch/Fire</span>
-          <span><span class="kbd">1-4</span> Weapon</span>
+          <span><span class="kbd">Q/Click</span> Fire</span>
+          <span><span class="kbd">1-6</span> Weapon</span>
           <span><span class="kbd">F</span> Vehicle</span>
+          <span><span class="kbd">K</span> Zombies</span>
           <span><span class="kbd">M</span> Phone</span>
           <span><span class="kbd">V</span> Rain</span>
           <span><span class="kbd">Z</span> Cam</span>
@@ -296,9 +308,11 @@ export class HUD {
           </div>
           <div class="weapon-slots-row">
             <button id="slot-fists" class="weapon-slot-btn owned active">1 Fists</button>
-            <button id="slot-lathi" class="weapon-slot-btn">2 Lathi</button>
-            <button id="slot-pistol" class="weapon-slot-btn">3 Pistol</button>
+            <button id="slot-lathi" class="weapon-slot-btn">2 Shock</button>
+            <button id="slot-pistol" class="weapon-slot-btn">3 9mm</button>
             <button id="slot-shotgun" class="weapon-slot-btn">4 Shot</button>
+            <button id="slot-ak47" class="weapon-slot-btn">5 AK47</button>
+            <button id="slot-rpg" class="weapon-slot-btn">6 RPG</button>
           </div>
         </div>
 
@@ -319,31 +333,45 @@ export class HUD {
             <div class="ammu-list">
               <div class="ammu-item">
                 <div>
-                  <div class="ammu-item-name">Bamboo Lathi</div>
-                  <div class="ammu-item-desc">Long-reach melee staff with heavy knockback</div>
+                  <div class="ammu-item-name">Electrified Shock Lathi</div>
+                  <div class="ammu-item-desc">Taser-charged long melee staff with heavy blast</div>
                 </div>
-                <button id="buy-lathi" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹80</button>
+                <button id="buy-lathi" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹60</button>
               </div>
               <div class="ammu-item">
                 <div>
-                  <div class="ammu-item-name">9mm Pistol + Ammo</div>
-                  <div class="ammu-item-desc">12-round semi-auto sidearm (Press X to reload)</div>
+                  <div class="ammu-item-name">Heavy 9mm Pistol + Ammo</div>
+                  <div class="ammu-item-desc">18-round high-velocity tactical sidearm (Press X to reload)</div>
                 </div>
-                <button id="buy-pistol" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹200</button>
+                <button id="buy-pistol" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹120</button>
               </div>
               <div class="ammu-item">
                 <div>
-                  <div class="ammu-item-name">Pump Shotgun + Shells</div>
-                  <div class="ammu-item-desc">5-pellet close-range street sweeper</div>
+                  <div class="ammu-item-name">Combat Riot Shotgun + Shells</div>
+                  <div class="ammu-item-desc">8-pellet crowd & vehicle shredder</div>
                 </div>
-                <button id="buy-shotgun" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹380</button>
+                <button id="buy-shotgun" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹220</button>
+              </div>
+              <div class="ammu-item">
+                <div>
+                  <div class="ammu-item-name">AK-47 Assault Rifle</div>
+                  <div class="ammu-item-desc">Full-auto rapid-fire superior rifle (Hold Q / Mouse)</div>
+                </div>
+                <button id="buy-ak47" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹300</button>
+              </div>
+              <div class="ammu-item">
+                <div>
+                  <div class="ammu-item-name">RPG-7 Rocket Launcher</div>
+                  <div class="ammu-item-desc">Explosive blast rockets — launches cars, police & zombies!</div>
+                </div>
+                <button id="buy-rpg" class="btn btn-primary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹450</button>
               </div>
               <div class="ammu-item">
                 <div>
                   <div class="ammu-item-name">Body Armor Vest</div>
-                  <div class="ammu-item-desc">Restores +100 Armor against Police & impacts</div>
+                  <div class="ammu-item-desc">Restores +100 Armor against Police, Zombies & impacts</div>
                 </div>
-                <button id="buy-armor" class="btn btn-secondary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹120</button>
+                <button id="buy-armor" class="btn btn-secondary" style="padding: 8px 14px; font-size: 12.5px;">Buy ₹100</button>
               </div>
             </div>
           </div>
@@ -359,16 +387,25 @@ export class HUD {
             <button class="phone-btn" data-phone="gps_charminar">Charminar</button>
             <button class="phone-btn" data-phone="gps_laad">Laad Bazaar</button>
             <button class="phone-btn" data-phone="gps_mecca">Mecca Masjid</button>
-            <button class="phone-btn" data-phone="gps_gulzar">Gulzar Houz</button>
             <button class="phone-btn" data-phone="gps_chowmahalla">Chowmahalla</button>
+            <button class="phone-btn" data-phone="gps_musi">Musi River</button>
+            <button class="phone-btn" data-phone="gps_tankbund">Tank Bund</button>
+            <button class="phone-btn" data-phone="gps_ameerpet">Ameerpet</button>
+            <button class="phone-btn" data-phone="gps_miyapur">Miyapur</button>
             <button class="phone-btn" data-phone="gps_ammu">Ammu-Nation</button>
+            <button class="phone-btn" data-phone="gps_stuntpark">Stunt Park</button>
+            <button class="phone-btn" data-phone="gps_gulzar">Gulzar Houz</button>
           </div>
-          <div class="phone-section-title">Quick Services</div>
+          <div class="phone-section-title">Garage & Quick Modes</div>
           <div class="phone-grid">
+            <button class="phone-btn" data-phone="toggle_zombie">☣ Zombie Mode</button>
+            <button class="phone-btn" data-phone="unlock_arsenal">Full Guns ₹150</button>
+            <button class="phone-btn" data-phone="summon_supercar">Supercar ₹90</button>
+            <button class="phone-btn" data-phone="summon_jeep">4x4 Jeep ₹60</button>
+            <button class="phone-btn" data-phone="summon_sportbike">Superbike ₹50</button>
+            <button class="phone-btn" data-phone="summon_auto">Auto ₹40</button>
             <button class="phone-btn" data-phone="start_job">Start Job</button>
             <button class="phone-btn" data-phone="repair_vehicle">Repair ₹50</button>
-            <button class="phone-btn" data-phone="summon_auto">Auto ₹40</button>
-            <button class="phone-btn" data-phone="summon_bike">Bike ₹40</button>
             <button class="phone-btn" data-phone="clear_wanted">Clear ★ ₹120</button>
             <button class="phone-btn" data-phone="gps_clear">Clear GPS</button>
             <button class="phone-btn" data-phone="toggle_weather">Monsoon Rain</button>
@@ -409,6 +446,9 @@ export class HUD {
     this.viewBtnHud = wrapper.querySelector('#btn-view-hud')!;
     this.radioBtnHud = wrapper.querySelector('#btn-radio-hud')!;
     this.phoneBtnHud = wrapper.querySelector('#btn-phone-hud')!;
+    this.zombieBtnHud = wrapper.querySelector('#btn-zombie-hud')!;
+    this.zombieBadgeEl = wrapper.querySelector('#zombie-badge')!;
+    this.speedoHintEl = wrapper.querySelector('#speedometer-hint')!;
     this.minimapCanvas = wrapper.querySelector('#minimap-canvas')!;
     this.minimapCtx = this.minimapCanvas.getContext('2d')!;
     this.speechLayerEl = wrapper.querySelector('#speech-layer')!;
@@ -440,6 +480,8 @@ export class HUD {
       lathi: wrapper.querySelector('#slot-lathi')!,
       pistol: wrapper.querySelector('#slot-pistol')!,
       shotgun: wrapper.querySelector('#slot-shotgun')!,
+      ak47: wrapper.querySelector('#slot-ak47')!,
+      rpg: wrapper.querySelector('#slot-rpg')!,
     };
     (Object.keys(this.weaponSlotBtns) as WeaponId[]).forEach((id) => {
       this.weaponSlotBtns[id].addEventListener('click', () => callbacks.onSelectWeapon(id));
@@ -449,9 +491,13 @@ export class HUD {
       lathi: wrapper.querySelector('#buy-lathi')!,
       pistol: wrapper.querySelector('#buy-pistol')!,
       shotgun: wrapper.querySelector('#buy-shotgun')!,
+      ak47: wrapper.querySelector('#buy-ak47')!,
+      rpg: wrapper.querySelector('#buy-rpg')!,
       armor: wrapper.querySelector('#buy-armor')!,
     };
-    (Object.keys(this.ammuBuyBtns) as Array<'lathi' | 'pistol' | 'shotgun' | 'armor'>).forEach((item) => {
+    (
+      Object.keys(this.ammuBuyBtns) as Array<'lathi' | 'pistol' | 'shotgun' | 'ak47' | 'rpg' | 'armor'>
+    ).forEach((item) => {
       this.ammuBuyBtns[item].addEventListener('click', () => callbacks.onBuyAmmuItem(item));
     });
     wrapper.querySelector('#btn-close-ammu')!.addEventListener('click', callbacks.onCloseAmmuShop);
@@ -485,6 +531,9 @@ export class HUD {
       if (this.isPhoneOpen()) this.hidePhone();
       else this.showPhone();
     });
+    this.zombieBtnHud.addEventListener('click', () => {
+      callbacks.onToggleZombieMode();
+    });
     wrapper.querySelector('#btn-close-phone')!.addEventListener('click', callbacks.onClosePhone);
     wrapper.querySelectorAll('[data-phone]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -500,9 +549,8 @@ export class HUD {
 
     const handleMute = () => {
       const muted = callbacks.onToggleMute();
-      const label = `Sound: ${muted ? 'Off' : 'On'}`;
-      this.muteBtnHud.textContent = label;
-      this.muteBtnPause.textContent = label;
+      this.muteBtnHud.textContent = muted ? 'Muted' : 'Sound';
+      this.muteBtnPause.textContent = `Sound: ${muted ? 'Off' : 'On'}`;
     };
     this.muteBtnHud.addEventListener('click', handleMute);
     this.muteBtnPause.addEventListener('click', handleMute);
@@ -510,7 +558,7 @@ export class HUD {
 
   public updateTimeButton(mode: TimeOfDay): void {
     const label = mode === 'day' ? 'Day' : mode === 'sunset' ? 'Sunset' : 'Night';
-    this.timeBtnHud.textContent = `Time: ${label} (T)`;
+    this.timeBtnHud.textContent = `${label} (T)`;
   }
 
   public setState(state: GameState): void {
@@ -583,10 +631,12 @@ export class HUD {
 
   public refreshAmmuShop(rupees: number, slots: Record<WeaponId, WeaponSlotState>): void {
     this.ammuBalanceEl.textContent = `₹ ${rupees}`;
-    this.ammuBuyBtns.lathi.textContent = slots.lathi.owned ? 'Owned' : 'Buy ₹80';
-    this.ammuBuyBtns.pistol.textContent = slots.pistol.owned ? 'Ammo ₹40' : 'Buy ₹200';
-    this.ammuBuyBtns.shotgun.textContent = slots.shotgun.owned ? 'Shells ₹60' : 'Buy ₹380';
-    this.ammuBuyBtns.armor.textContent = 'Buy ₹120';
+    this.ammuBuyBtns.lathi.textContent = slots.lathi.owned ? 'Owned' : 'Buy ₹60';
+    this.ammuBuyBtns.pistol.textContent = slots.pistol.owned ? 'Ammo ₹40' : 'Buy ₹120';
+    this.ammuBuyBtns.shotgun.textContent = slots.shotgun.owned ? 'Shells ₹60' : 'Buy ₹220';
+    this.ammuBuyBtns.ak47.textContent = slots.ak47.owned ? 'Ammo ₹70' : 'Buy ₹300';
+    this.ammuBuyBtns.rpg.textContent = slots.rpg.owned ? 'Rockets ₹100' : 'Buy ₹450';
+    this.ammuBuyBtns.armor.textContent = 'Buy ₹100';
   }
 
   public update(data: HudUpdateData): void {
@@ -604,6 +654,8 @@ export class HUD {
       armor,
       rupees,
       wantedLevel,
+      policeEvading,
+      policeForgetProgress,
       bustProgress,
       activeMission,
       nearMissionStart,
@@ -622,7 +674,17 @@ export class HUD {
       rankLevel,
       rankProgressPct,
       streakMultiplier,
+      zombieActive,
+      zombieWave,
+      zombieKills,
+      policeSuperPower,
     } = data;
+
+    this.zombieBtnHud.textContent = zombieActive ? '☣ Zombies: ON' : '☠ Zombies (K)';
+    this.zombieBadgeEl.classList.toggle('hidden', !zombieActive);
+    if (zombieActive) {
+      this.zombieBadgeEl.textContent = `☣ WAVE ${zombieWave} • ${zombieKills} KILLS`;
+    }
 
     this.locationNameEl.textContent = districtName;
     const ew = `${Math.abs(Math.round(playerPos.x))}m ${playerPos.x >= 0 ? 'E' : 'W'}`;
@@ -646,12 +708,17 @@ export class HUD {
     } else {
       this.gpsBannerEl.textContent = '';
     }
-    this.starsEl.innerHTML = [1, 2, 3]
-      .map((s) => `<span class="${s <= wantedLevel ? 'star-on' : 'star-off'}">★</span>`)
+    this.starsEl.innerHTML = [1, 2, 3, 4, 5, 6, 7]
+      .map(
+        (s) =>
+          `<span class="${
+            s <= wantedLevel ? (policeEvading ? 'star-on star-evading' : 'star-on') : 'star-off'
+          }">★</span>`
+      )
       .join('');
 
-    this.weatherBtnHud.textContent = `Rain: ${weatherMode === 'rain' ? 'On' : 'Off'} (V)`;
-    this.viewBtnHud.textContent = `Cam: ${viewMode === 'first' ? '1st' : '3rd'} (Z)`;
+    this.weatherBtnHud.textContent = weatherMode === 'rain' ? 'Rain: On (V)' : 'Rain (V)';
+    this.viewBtnHud.textContent = viewMode === 'first' ? '1st (Z)' : '3rd (Z)';
 
     const activeSlot = weaponSlots[activeWeapon];
     this.weaponBarEl.classList.toggle('hidden', Boolean(activeVehicle));
@@ -660,7 +727,11 @@ export class HUD {
       activeSlot.magSize > 0 ? `${activeSlot.mag} / ${activeSlot.reserve}` : 'Melee';
     this.crosshairEl.classList.toggle(
       'hidden',
-      Boolean(activeVehicle) || (activeWeapon !== 'pistol' && activeWeapon !== 'shotgun')
+      Boolean(activeVehicle) ||
+        (activeWeapon !== 'pistol' &&
+          activeWeapon !== 'shotgun' &&
+          activeWeapon !== 'ak47' &&
+          activeWeapon !== 'rpg')
     );
     (Object.keys(this.weaponSlotBtns) as WeaponId[]).forEach((id) => {
       const btn = this.weaponSlotBtns[id];
@@ -668,13 +739,19 @@ export class HUD {
       btn.classList.toggle('active', id === activeWeapon);
     });
 
-    this.bustBannerEl.classList.toggle('hidden', bustProgress <= 0.08);
+    this.bustBannerEl.classList.toggle('hidden', bustProgress <= 0.08 && !(wantedLevel > 0 && policeEvading));
     if (bustProgress > 0.08) {
+      this.bustBannerEl.style.background = 'rgba(145, 24, 24, 0.92)';
+      this.bustBannerEl.style.borderColor = '#ff7a7a';
       this.bustBannerEl.textContent = `Police Closing In! ${Math.round(bustProgress * 100)}%`;
+    } else if (wantedLevel > 0 && policeEvading) {
+      this.bustBannerEl.style.background = 'rgba(22, 48, 86, 0.9)';
+      this.bustBannerEl.style.borderColor = '#60a5fa';
+      this.bustBannerEl.textContent = `Out of Sight — Police Forgetting (${Math.round(policeForgetProgress * 100)}%)`;
     }
 
     this.updateTimeButton(timeOfDay);
-    this.radioBtnHud.textContent = `Radio: ${radioOn ? 'On' : 'Off'} (R)`;
+    this.radioBtnHud.textContent = radioOn ? 'Radio: On' : 'Radio (R)';
 
     if (activeMission) {
       this.missionCardEl.classList.remove('hidden');
@@ -710,6 +787,16 @@ export class HUD {
       const eng = Math.round(activeVehicle.health);
       this.speedoHealthEl.textContent = eng <= 20 ? `DAMAGED ${eng}%` : `ENG ${eng}%`;
       this.speedoHealthEl.style.color = eng <= 20 ? '#ff6454' : eng <= 45 ? '#ffd15c' : '#6be09a';
+      if (policeSuperPower) {
+        this.speedoVehicleEl.textContent = `⚡ ${activeVehicle.model.displayName} (SUPERPOWER)`;
+        this.speedoVehicleEl.style.color = '#38bdf8';
+        this.speedoHintEl.innerHTML =
+          '<span class="kbd">Q/H</span> EMP Blast · <span class="kbd">Shift</span> Hyper Nitro · Ram Immune!';
+      } else {
+        this.speedoVehicleEl.style.color = '';
+        this.speedoHintEl.innerHTML =
+          '<span class="kbd">Shift</span> Nitro · <span class="kbd">F</span> Exit · <span class="kbd">Space</span> Brake · <span class="kbd">H</span> Horn';
+      }
     } else {
       this.speedoCardEl.classList.add('hidden');
       if (nearbyVehicle) {
@@ -782,9 +869,28 @@ export class HUD {
     const toMapY = (wz: number) => half + (wz - playerPos.z) * scale;
 
     ctx.fillStyle = '#363638';
-    ctx.fillRect(toMapX(-8), 0, 16 * scale, size);
-    ctx.fillRect(0, toMapY(-8), size, 16 * scale);
-    ctx.fillRect(toMapX(-70), toMapY(-145), 140 * scale, 14 * scale);
+    ctx.fillRect(toMapX(-8), toMapY(-615), 16 * scale, 825 * scale);
+    ctx.fillRect(toMapX(-235), toMapY(-8), 495 * scale, 16 * scale);
+    ctx.fillRect(toMapX(-70), toMapY(-145), 263 * scale, 14 * scale);
+    // East Outer Ring Boulevard, South Outer Loop & Stunt Park
+    ctx.fillRect(toMapX(177), toMapY(-146), 16 * scale, 352 * scale);
+    ctx.fillRect(toMapX(-110), toMapY(188), 303 * scale, 16 * scale);
+    ctx.fillRect(toMapX(116), toMapY(25), 60 * scale, 166 * scale);
+
+    // NH-65 Metro Corridor diagonal road to Miyapur
+    ctx.beginPath();
+    ctx.moveTo(toMapX(0), toMapY(-610));
+    ctx.lineTo(toMapX(-1400), toMapY(-2120));
+    ctx.lineWidth = 24 * scale;
+    ctx.strokeStyle = '#363638';
+    ctx.stroke();
+
+    // Musi River & Hussain Sagar Lake
+    ctx.fillStyle = '#256c78';
+    ctx.fillRect(toMapX(-380), toMapY(-379), 760 * scale, 68 * scale);
+    ctx.beginPath();
+    ctx.arc(toMapX(-105), toMapY(-935), 145 * scale, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.fillStyle = '#5c4d3b';
     ctx.fillRect(toMapX(-25), toMapY(-25), 50 * scale, 50 * scale);

@@ -448,9 +448,9 @@ canvas.webgl-canvas {
 
 .wanted-stars {
   display: flex;
-  gap: 4px;
-  font-size: 15px;
-  letter-spacing: 2px;
+  gap: 2px;
+  font-size: 13px;
+  letter-spacing: 1px;
 }
 
 .star-off {
@@ -460,6 +460,21 @@ canvas.webgl-canvas {
 .star-on {
   color: #ff4b4b;
   text-shadow: 0 0 10px rgba(255, 65, 65, 0.85);
+}
+
+.star-evading {
+  animation: starBlink 0.7s infinite alternate;
+}
+
+@keyframes starBlink {
+  from {
+    opacity: 1;
+    color: #ff4b4b;
+  }
+  to {
+    opacity: 0.3;
+    color: #60a5fa;
+  }
 }
 
 .stat-bar-row {
@@ -526,7 +541,7 @@ canvas.webgl-canvas {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 8px 12px;
-  min-width: 195px;
+  min-width: 295px;
   pointer-events: auto;
 }
 
@@ -555,8 +570,9 @@ canvas.webgl-canvas {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
-  padding: 4px 6px;
-  font-size: 11px;
+  padding: 4px 5px;
+  font-size: 10.5px;
+  white-space: nowrap;
   color: var(--muted);
   text-align: center;
 }
@@ -872,6 +888,9 @@ canvas.webgl-canvas {
   padding: 10px 14px;
   font-size: 12px;
   min-width: 195px;
+  max-height: 165px;
+  overflow-y: auto;
+  pointer-events: auto;
 }
 
 .landmarks-checklist-title {

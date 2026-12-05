@@ -8,6 +8,7 @@ import { GulzarHouz } from '../landmarks/GulzarHouz';
 import { LaadBazaar } from '../landmarks/LaadBazaar';
 import { MeccaMasjid } from '../landmarks/MeccaMasjid';
 import type { DrivableVehicle } from '../traffic/DrivableVehicle';
+import { HyderabadCorridor } from './HyderabadCorridor';
 import { RoadNetwork } from './RoadNetwork';
 import { StreetProps } from './StreetProps';
 import { StreetStalls } from './StreetStalls';
@@ -24,6 +25,7 @@ export class OldHyderabadWorld {
   public readonly props: StreetProps;
   public readonly stalls: StreetStalls;
   public readonly signals: TrafficSignals;
+  public readonly corridor: HyderabadCorridor;
 
   public readonly landmarks: LandmarkInfo[] = [];
   public readonly districts: DistrictZone[] = [];
@@ -53,6 +55,15 @@ export class OldHyderabadWorld {
     this.setupDistrictsAndLandmarks(onInspectLandmark, onChaiInteract, onClimbBalcony, onOpenAmmuNation);
     this.stalls = new StreetStalls(scene, collision, this.interactables, onStallModal);
     this.signals = new TrafficSignals(scene);
+    this.corridor = new HyderabadCorridor(
+      scene,
+      collision,
+      this.roads.asphaltMat,
+      this.landmarks,
+      this.districts,
+      this.interactables,
+      onInspectLandmark
+    );
   }
 
   private buildAmmuNationMarker(scene: THREE.Scene): void {
@@ -69,11 +80,13 @@ export class OldHyderabadWorld {
     dt: number,
     elapsed: number,
     collision: CollisionSystem,
-    vehicles: readonly DrivableVehicle[]
+    vehicles: readonly DrivableVehicle[],
+    playerPos: THREE.Vector3
   ): void {
     this.gulzarHouz.update(elapsed);
     this.stalls.update(dt, collision, vehicles);
     this.signals.update(dt);
+    this.corridor.update(dt, playerPos);
   }
 
   public getDistrictAt(x: number, z: number): string {
@@ -85,7 +98,8 @@ export class OldHyderabadWorld {
         }
       }
     }
-    return best ? best.name : 'Old Hyderabad Streets';
+    if (best) return best.name;
+    return z < -200 ? 'NH-65 Metro Corridor' : 'Old Hyderabad Streets';
   }
 
   private buildSurroundingBuildings(collision: CollisionSystem): void {
@@ -169,18 +183,18 @@ export class OldHyderabadWorld {
       });
     }
 
-    // Buildings framing Gulzar Houz North perimeter
-    for (const gx of [-22, 0, 22]) {
+    // Buildings framing Gulzar Houz North perimeter (leaving North corridor road to Musi River open!)
+    for (const gx of [-24, 24]) {
       createDeccaniBuilding(this.buildingsGroup, collision, {
         x: gx,
         z: -170,
-        width: 20,
+        width: 18,
         depth: 12,
         height: 10.5,
         rotationY: 0,
         wallColor: '#e2d2b5',
-        signTitle: gx === 0 ? 'GULZAR HOUZ ARCADE' : undefined,
-        signSubtitle: 'Char Kaman Heritage Square',
+        signTitle: gx === -24 ? 'GULZAR HOUZ ARCADE' : 'MADINA HERITAGE',
+        signSubtitle: 'Gateway to Musi River & Miyapur',
         signBg: '#2e241b',
       });
     }
@@ -238,7 +252,9 @@ export class OldHyderabadWorld {
       { id: 'gulzar_houz', name: 'Gulzar Houz & Char Kaman', minX: -36, maxX: 36, minZ: -175, maxZ: -110, priority: 3 },
       { id: 'patthar_gatti', name: 'Patthar Gatti Road', minX: -26, maxX: 26, minZ: -110, maxZ: -28, priority: 2 },
       { id: 'shalibanda', name: 'Shalibanda Road', minX: -26, maxX: 26, minZ: 28, maxZ: 190, priority: 2 },
-      { id: 'sardar_mahal', name: 'Sardar Mahal Road', minX: 28, maxX: 175, minZ: -26, maxZ: 26, priority: 2 }
+      { id: 'sardar_mahal', name: 'Sardar Mahal Road', minX: 28, maxX: 250, minZ: -26, maxZ: 26, priority: 2 },
+      { id: 'stunt_park', name: 'Charminar Stunt Park & Skyway', minX: 112, maxX: 198, minZ: 28, maxZ: 205, priority: 4 },
+      { id: 'east_ring', name: 'Old City East Ring Boulevard', minX: 170, maxX: 202, minZ: -150, maxZ: 205, priority: 3 }
     );
 
     const landmarkDefs: LandmarkInfo[] = [

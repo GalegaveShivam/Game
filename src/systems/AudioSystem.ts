@@ -186,9 +186,14 @@ export class AudioSystem {
     osc.stop(now + 0.25);
   }
 
-  public playHorn(kind: 'auto' | 'car' | 'cycle' | 'bike' | 'bus'): void {
+  public playHorn(kind: string): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
+
+    if (kind === 'police') {
+      this.playSirenPulse();
+      return;
+    }
 
     if (kind === 'cycle') {
       // Classic metallic bicycle bell "tring-tring!"
@@ -210,11 +215,19 @@ export class AudioSystem {
     }
 
     const baseFreq =
-      kind === 'bus' ? 195 : kind === 'auto' ? 490 : kind === 'bike' ? 610 : 350;
+      kind === 'bus' || kind === 'truck'
+        ? 185
+        : kind === 'auto'
+          ? 490
+          : kind === 'bike' || kind === 'sportbike'
+            ? 620
+            : kind === 'supercar'
+              ? 420
+              : 340;
     const freqs =
-      kind === 'bus'
+      kind === 'bus' || kind === 'truck'
         ? [baseFreq, baseFreq * 1.19]
-        : kind === 'auto' || kind === 'bike'
+        : kind === 'auto' || kind === 'bike' || kind === 'sportbike'
           ? [baseFreq, baseFreq * 1.18]
           : [baseFreq, baseFreq * 1.25];
     freqs.forEach((freq) => {
@@ -301,6 +314,65 @@ export class AudioSystem {
     filter.connect(gain);
     gain.connect(this.masterGain);
     src.start(now);
+  }
+
+  public playRpgLaunch(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.22);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
+  public playExplosion(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.55;
+    const bufSize = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      const env = Math.pow(1 - i / bufSize, 1.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(750, now);
+    filter.frequency.exponentialRampToValueAtTime(95, now + dur);
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0.45;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playEmpShockwave(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.42);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.28, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.45);
   }
 
   private setupAmbientBazaarNoise(): void {

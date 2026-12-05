@@ -18,6 +18,7 @@ import { ParticleSystem } from './systems/ParticleSystem';
 import { PoliceSystem } from './systems/PoliceSystem';
 import { ProgressionSystem } from './systems/ProgressionSystem';
 import { WeatherSystem } from './systems/WeatherSystem';
+import { ZombieSystem } from './systems/ZombieSystem';
 import type { DrivableVehicle } from './traffic/DrivableVehicle';
 import { TrafficSystem } from './traffic/TrafficSystem';
 import { HUD } from './ui/HUD';
@@ -45,6 +46,7 @@ class HyderabadGame {
   private weather: WeatherSystem;
   private collectibles: CollectiblesSystem;
   private progression: ProgressionSystem;
+  private zombies: ZombieSystem;
   private hud: HUD;
 
   private state: GameState = 'menu';
@@ -67,9 +69,17 @@ class HyderabadGame {
     this.weather = new WeatherSystem(this.engine.scene);
     this.collectibles = new CollectiblesSystem(this.engine.scene);
     this.progression = new ProgressionSystem();
+    this.zombies = new ZombieSystem(this.engine.scene);
 
     this.input = new InputManager(this.engine.renderer.domElement, () => {
-      if (this.state === 'playing') {
+      if (this.state !== 'playing') return;
+      if (this.hud.isAmmuShopOpen()) {
+        this.closeAmmuShop();
+      } else if (this.hud.isPhoneOpen()) {
+        this.hud.hidePhone();
+      } else if (this.hud.isModalVisible()) {
+        this.hud.hideModal();
+      } else {
         this.pauseGame();
       }
     });
@@ -97,6 +107,7 @@ class HyderabadGame {
       onPhoneAction: (action) => this.handlePhoneAction(action),
       onClosePhone: () => this.hud.hidePhone(),
       onResetSave: () => this.handleResetSave(),
+      onToggleZombieMode: () => this.toggleZombieMode(),
     });
 
     this.world = new OldHyderabadWorld(
@@ -149,6 +160,9 @@ class HyderabadGame {
       streak: this.progression.streak,
       weather: this.weather.mode,
       timeOfDay: this.engine.getTimeOfDay(),
+      zombiesActive: this.zombies.isActive,
+      zombieKills: this.zombies.kills,
+      activeVehicleKind: this.activeVehicle?.model.kind ?? null,
     };
   }
 
@@ -196,8 +210,12 @@ class HyderabadGame {
       p.collected = false;
       p.mesh.visible = true;
     }
-    for (const id of ['lathi', 'pistol', 'shotgun'] as const) {
+    for (const id of ['lathi', 'pistol', 'shotgun', 'ak47', 'rpg'] as const) {
       this.combat.slots[id].owned = false;
+    }
+    if (this.zombies.isActive) {
+      this.zombies.setActive(false, SPAWN_POS);
+      this.engine.setZombieAtmosphere(false);
     }
     this.combat.selectSlot('fists');
     this.player.setEquippedWeapon('fists');
@@ -225,6 +243,65 @@ class HyderabadGame {
     return mode;
   }
 
+  private toggleZombieMode(): boolean {
+    const active = this.zombies.toggle(this.player.position);
+    this.engine.setZombieAtmosphere(active);
+    this.audio.playDiscoveryChime();
+    this.hud.showBannerToast(
+      active ? '☣ Zombie Apocalypse' : 'Hyderabad Restored',
+      active ? 'Horde Outbreak Active!' : 'Outbreak Cleared',
+      active
+        ? 'Survive waves across Charminar & Miyapur! Use AK-47, RPG & Police Super Car!'
+        : 'Normal Deccan streets restored.'
+    );
+    return active;
+  }
+
+  private triggerPoliceEmpBlast(): void {
+    if (!this.activeVehicle || !this.police.canUseEmp()) return;
+    this.police.consumeEmpCooldown();
+    this.audio.playEmpShockwave();
+    this.cameraController.applyRecoil(0.06);
+
+    const center = this.activeVehicle.position;
+    const empRadius = 18;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      this.particles.spawn(
+        center.x + Math.cos(a) * 2.2,
+        center.y + 0.8,
+        center.z + Math.sin(a) * 2.2,
+        Math.cos(a) * 16,
+        2.5,
+        Math.sin(a) * 16,
+        i % 2 === 0 ? '#38bdf8' : '#ef4444',
+        0.55,
+        0.45,
+        1.6
+      );
+    }
+
+    const allVehicles = [...this.traffic.allVehicles, ...this.police.getPoliceVehicles()];
+    for (const v of allVehicles) {
+      if (v === this.activeVehicle) continue;
+      const dx = v.position.x - center.x;
+      const dz = v.position.z - center.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= empRadius && d > 0.1) {
+        const push = (1 - d / empRadius) * 22;
+        v.applyExternalImpulse((dx / d) * push, (dz / d) * push, 0.28);
+      }
+    }
+
+    const zKills = this.zombies.applyExplosion(center, empRadius, 240);
+    if (zKills > 0) {
+      this.rupees += zKills * 25;
+      this.awardXp(zKills * 35);
+    }
+    this.police.applyExplosion(center, empRadius, 140);
+    this.hud.showBannerToast('⚡ POLICE EMP BLAST', 'Shockwave Unleash!', 'Nearby traffic & zombies blasted away!');
+  }
+
   private handlePhoneAction(action: string): void {
     this.audio.playInteractTone();
     const gpsMap: Record<string, { name: string; pos: THREE.Vector3 }> = {
@@ -234,6 +311,11 @@ class HyderabadGame {
       gps_gulzar: { name: 'Gulzar Houz', pos: new THREE.Vector3(0, 0, -138) },
       gps_chowmahalla: { name: 'Chowmahalla Palace', pos: new THREE.Vector3(-198, 0, 0) },
       gps_ammu: { name: 'Ammu-Nation', pos: new THREE.Vector3(35, 0, -12.2) },
+      gps_stuntpark: { name: 'Charminar Stunt Park', pos: new THREE.Vector3(146, 0, 75) },
+      gps_musi: { name: 'Musi River & Nayapul', pos: new THREE.Vector3(0, 0, -345) },
+      gps_tankbund: { name: 'Hussain Sagar & Buddha', pos: new THREE.Vector3(-258, 0, -935) },
+      gps_ameerpet: { name: 'Ameerpet Metro Hub', pos: new THREE.Vector3(-620, 0, -1280) },
+      gps_miyapur: { name: 'Miyapur Terminal', pos: new THREE.Vector3(-1400, 0, -2120) },
     };
 
     if (gpsMap[action]) {
@@ -249,19 +331,50 @@ class HyderabadGame {
       return;
     }
 
-    if (action === 'summon_auto' || action === 'summon_bike') {
-      if (this.rupees < 40) {
-        this.hud.showBannerToast('Hyd-Phone', 'Need ₹40', 'Complete a Fare or Biryani job first.');
+    if (
+      action === 'summon_auto' ||
+      action === 'summon_bike' ||
+      action === 'summon_supercar' ||
+      action === 'summon_jeep' ||
+      action === 'summon_sportbike'
+    ) {
+      const costMap: Record<string, { cost: number; kind: 'auto' | 'bike' | 'supercar' | 'jeep' | 'sportbike'; label: string }> = {
+        summon_auto: { cost: 40, kind: 'auto', label: 'Auto-Rickshaw Arrived' },
+        summon_bike: { cost: 40, kind: 'bike', label: 'Motorbike Arrived' },
+        summon_sportbike: { cost: 50, kind: 'sportbike', label: 'Ninja Superbike Arrived' },
+        summon_jeep: { cost: 60, kind: 'jeep', label: 'Nizam 4x4 Thar Arrived' },
+        summon_supercar: { cost: 90, kind: 'supercar', label: 'Deccan GT Supercar Arrived' },
+      };
+      const cfg = costMap[action];
+      if (this.rupees < cfg.cost) {
+        this.hud.showBannerToast('Hyd-Phone', `Need ₹${cfg.cost}`, 'Earn Rupees from Stunts, Zombies, or Jobs!');
         return;
       }
-      this.rupees -= 40;
-      const kind = action === 'summon_auto' ? 'auto' : 'bike';
-      this.traffic.summonRideNear(this.player.position, kind);
-      this.hud.showBannerToast(
-        'Ride Delivered',
-        kind === 'auto' ? 'Auto-Rickshaw Arrived' : 'Motorbike Arrived',
-        'Press F nearby to drive!'
-      );
+      this.rupees -= cfg.cost;
+      this.traffic.summonRideNear(this.player.position, cfg.kind);
+      this.hud.showBannerToast('Ride Delivered', cfg.label, 'Press F nearby to drive!');
+      this.hud.hidePhone();
+      return;
+    }
+
+    if (action === 'toggle_zombie') {
+      this.toggleZombieMode();
+      this.hud.hidePhone();
+      return;
+    }
+
+    if (action === 'unlock_arsenal') {
+      if (this.rupees < 150) {
+        this.hud.showBannerToast('Hyd-Phone Supply Drop', 'Need ₹150', 'Collect Stunt Rings or complete a Fare first!');
+        return;
+      }
+      this.rupees -= 150;
+      this.combat.grantAllSuperiorArsenal();
+      this.player.setEquippedWeapon(this.combat.activeWeapon);
+      this.player.armor = 100;
+      this.audio.playDiscoveryChime();
+      this.saveProgress();
+      this.hud.showBannerToast('Supply Drop!', 'Full Superior Arsenal', 'AK-47, RPG-7, Combat Shotgun, Shock Lathi & Armor equipped!');
       this.hud.hidePhone();
       return;
     }
@@ -328,7 +441,7 @@ class HyderabadGame {
       this.progression.getStreakMultiplier()
     );
     if (m.wantedRisk > 0) {
-      this.police.reportOffense(m.wantedRisk);
+      this.police.reportOffense(m.wantedRisk, this.player.position);
     }
     this.audio.playDiscoveryChime();
     this.hud.showBannerToast('Job Started', m.title, `Head to ${m.targetName} for ₹${m.reward}`);
@@ -361,7 +474,9 @@ class HyderabadGame {
 
   private resetPlayerPosition(): void {
     if (this.activeVehicle) {
-      this.traffic.releaseVehicle(this.activeVehicle);
+      if (!this.police.releasePoliceVehicle(this.activeVehicle)) {
+        this.traffic.releaseVehicle(this.activeVehicle);
+      }
       this.activeVehicle = null;
     }
     if (this.hud.isAmmuShopOpen()) {
@@ -370,7 +485,7 @@ class HyderabadGame {
     if (this.hud.isPhoneOpen()) {
       this.hud.hidePhone();
     }
-    this.police.clearWanted();
+    this.police.resetUnitsToPatrol();
     this.player.armor = 0;
     this.player.reset(SPAWN_POS);
     this.cameraController.resetBehindPlayer(this.player.getCameraTarget(this.camTarget), 0);
@@ -398,13 +513,13 @@ class HyderabadGame {
     this.hud.hideAmmuShop();
   }
 
-  private handleBuyAmmuItem(item: 'lathi' | 'pistol' | 'shotgun' | 'armor'): void {
+  private handleBuyAmmuItem(item: 'lathi' | 'pistol' | 'shotgun' | 'ak47' | 'rpg' | 'armor'): void {
     if (item === 'armor') {
-      if (this.rupees < 120) {
-        this.hud.showBannerToast('Ammu-Nation', 'Need ₹120', 'Earn Rupees from Auto Fare or Biryani Delivery!');
+      if (this.rupees < 100) {
+        this.hud.showBannerToast('Ammu-Nation', 'Need ₹100', 'Earn Rupees from Stunts, Jobs, or Zombies!');
         return;
       }
-      this.rupees -= 120;
+      this.rupees -= 100;
       this.player.armor = 100;
       this.audio.playDiscoveryChime();
       this.hud.refreshAmmuShop(this.rupees, this.combat.slots);
@@ -412,18 +527,14 @@ class HyderabadGame {
     }
 
     const slot = this.combat.slots[item];
-    const cost =
-      item === 'lathi'
-        ? slot.owned
-          ? 0
-          : 80
-        : item === 'pistol'
-          ? slot.owned
-            ? 40
-            : 200
-          : slot.owned
-            ? 60
-            : 380;
+    const priceTable: Record<'lathi' | 'pistol' | 'shotgun' | 'ak47' | 'rpg', { buy: number; ammo: number }> = {
+      lathi: { buy: 60, ammo: 0 },
+      pistol: { buy: 120, ammo: 40 },
+      shotgun: { buy: 220, ammo: 60 },
+      ak47: { buy: 300, ammo: 70 },
+      rpg: { buy: 450, ammo: 100 },
+    };
+    const cost = slot.owned ? priceTable[item].ammo : priceTable[item].buy;
 
     if (cost === 0) {
       this.selectWeapon(item);
@@ -508,10 +619,12 @@ class HyderabadGame {
     this.rupees = Math.max(0, this.rupees - fine);
     this.progression.streak = 0;
     if (this.activeVehicle) {
-      this.traffic.releaseVehicle(this.activeVehicle);
+      if (!this.police.releasePoliceVehicle(this.activeVehicle)) {
+        this.traffic.releaseVehicle(this.activeVehicle);
+      }
       this.activeVehicle = null;
     }
-    this.police.clearWanted();
+    this.police.resetUnitsToPatrol();
     this.player.reset(SPAWN_POS);
     this.cameraController.resetBehindPlayer(this.player.getCameraTarget(this.camTarget), 0);
     this.saveProgress();
@@ -525,9 +638,9 @@ class HyderabadGame {
   }
 
   private update(dt: number, elapsed: number): void {
-    const allWithPolice = [...this.traffic.allVehicles, this.police.getPoliceVehicle()];
+    const allWithPolice = [...this.traffic.allVehicles, ...this.police.getPoliceVehicles()];
 
-    this.world.update(dt, elapsed, this.collision, allWithPolice);
+    this.world.update(dt, elapsed, this.collision, allWithPolice, this.player.position);
     this.traffic.update(dt, this.player.position, this.collision, this.activeVehicle, this.world.signals);
     this.npcs.update(
       dt,
@@ -538,7 +651,7 @@ class HyderabadGame {
       (strength) => {
         this.audio.playImpact(strength);
         if (this.state === 'playing' && strength > 0.3) {
-          this.police.reportOffense(36);
+          this.police.reportOffense(34, this.player.position);
         }
       }
     );
@@ -553,20 +666,68 @@ class HyderabadGame {
     }
 
     if (this.state === 'playing') {
-      this.combat.update(dt);
+      const uiBlocking =
+        this.hud.isAmmuShopOpen() || this.hud.isPhoneOpen() || this.hud.isModalVisible();
+      this.input.setGameplayBlocked(uiBlocking);
 
-      // Weapon selection [1..4] and Reload [X]
+      this.combat.update(
+        dt,
+        this.collision,
+        this.police,
+        this.zombies,
+        allWithPolice,
+        this.particles,
+        this.audio,
+        this.cameraController,
+        {
+          onCopKilled: () => {
+            this.rupees += 75;
+            this.awardXp(80);
+          },
+          onZombieKilled: (isBoss) => {
+            this.rupees += isBoss ? 150 : 25;
+            this.awardXp(isBoss ? 160 : 35);
+          },
+        }
+      );
+
+      // Allow closing open modals cleanly even while gameplay keys are blocked
+      if (this.input.consumeJustPressed('KeyM', true)) {
+        if (this.hud.isPhoneOpen()) {
+          this.hud.hidePhone();
+        } else if (!this.hud.isAmmuShopOpen()) {
+          this.input.releasePointerLock();
+          this.hud.showPhone();
+        }
+      }
+
+      if (this.input.consumeJustPressed('KeyE', true)) {
+        if (this.hud.isAmmuShopOpen()) {
+          this.closeAmmuShop();
+        } else if (this.hud.isModalVisible()) {
+          this.hud.hideModal();
+        } else if (!this.hud.isPhoneOpen() && this.discovery.currentInteractable) {
+          this.discovery.currentInteractable.onInteract();
+        }
+      }
+
+      // Weapon selection [1..6] and Reload [X]
       if (this.input.consumeJustPressed('Digit1')) this.selectWeapon('fists');
       if (this.input.consumeJustPressed('Digit2')) this.selectWeapon('lathi');
       if (this.input.consumeJustPressed('Digit3')) this.selectWeapon('pistol');
       if (this.input.consumeJustPressed('Digit4')) this.selectWeapon('shotgun');
+      if (this.input.consumeJustPressed('Digit5')) this.selectWeapon('ak47');
+      if (this.input.consumeJustPressed('Digit6')) this.selectWeapon('rpg');
       if (this.input.consumeJustPressed('KeyX')) {
         if (this.combat.startReload()) {
           this.audio.playInteractTone();
         }
       }
+      if (this.input.consumeJustPressed('KeyK')) {
+        this.toggleZombieMode();
+      }
 
-      // Time [T], Weather [V], Camera View [Z], Radio [R], Hyd-Phone [M]
+      // Time [T], Weather [V], Camera View [Z], Radio [R]
       if (this.input.consumeJustPressed('KeyT')) {
         const mode = this.engine.cycleTimeOfDay();
         this.hud.showBannerToast('Atmosphere', `Time: ${mode.toUpperCase()}`, 'Charminar & Old City lighting updated');
@@ -582,28 +743,35 @@ class HyderabadGame {
         const on = this.audio.toggleRadio();
         this.hud.showBannerToast('Hyderabad Radio', on ? 'Deccani FM On' : 'Radio Off', '');
       }
-      if (this.input.consumeJustPressed('KeyM')) {
-        if (this.hud.isPhoneOpen()) {
-          this.hud.hidePhone();
-        } else {
-          this.input.releasePointerLock();
-          this.hud.showPhone();
-        }
-      }
 
-      // Enter / Exit Vehicle [F]
+      // Enter / Exit Vehicle [F] (including hijacking Police Patrol Cars!)
       if (this.input.consumeJustPressed('KeyF')) {
         if (this.activeVehicle) {
           const exitPos = this.activeVehicle.getExitPosition(this.collision);
           const heading = this.activeVehicle.heading;
-          this.traffic.releaseVehicle(this.activeVehicle);
+          if (!this.police.releasePoliceVehicle(this.activeVehicle)) {
+            this.traffic.releaseVehicle(this.activeVehicle);
+          }
           this.activeVehicle = null;
           this.player.exitVehicleAt(exitPos, heading);
           this.audio.playInteractTone();
         } else {
-          const nearby = this.traffic.getNearestEnterableVehicle(this.player.position);
+          const nearby = this.traffic.getNearestEnterableVehicle(
+            this.player.position,
+            null,
+            this.police.getEnterableVehicles()
+          );
           if (nearby) {
-            this.traffic.claimVehicle(nearby);
+            const isPolice = this.police.claimPoliceVehicle(nearby);
+            if (!isPolice) {
+              this.traffic.claimVehicle(nearby);
+            } else {
+              this.hud.showBannerToast(
+                '⚡ POLICE SUPERPOWER ACTIVE',
+                'Police Interceptor Hijacked!',
+                'Hyper Nitro · Ram Shield · Press Q or H for EMP Shockwave!'
+              );
+            }
             this.activeVehicle = nearby;
             this.cameraController.yaw = nearby.heading + Math.PI;
             this.audio.playInteractTone();
@@ -612,8 +780,12 @@ class HyderabadGame {
       }
 
       if (this.activeVehicle && this.input.consumeJustPressed('KeyH')) {
-        this.audio.playHorn(this.activeVehicle.model.kind);
-        this.npcs.notifyHorn(this.activeVehicle.position);
+        if (this.activeVehicle.isPoliceSuperActive()) {
+          this.triggerPoliceEmpBlast();
+        } else {
+          this.audio.playHorn(this.activeVehicle.model.kind);
+          this.npcs.notifyHorn(this.activeVehicle.position);
+        }
       }
 
       // Start Street Job [G]
@@ -640,9 +812,6 @@ class HyderabadGame {
           allWithPolice,
           (strength) => {
             this.audio.playImpact(strength);
-            if (strength > 0.55) {
-              this.police.reportOffense(18);
-            }
           },
           (distMeters, airTime) => {
             const reward = Math.min(180, Math.round(45 + distMeters * 4));
@@ -660,39 +829,58 @@ class HyderabadGame {
         );
         this.player.syncMountedVehicle(dt, this.activeVehicle);
 
+        if (this.activeVehicle.isPoliceSuperActive()) {
+          this.player.health = Math.min(100, this.player.health + dt * 8);
+          this.player.armor = Math.min(100, this.player.armor + dt * 12);
+          if (this.input.consumeAttackPressed()) {
+            this.triggerPoliceEmpBlast();
+          }
+        }
+
         const kind = this.activeVehicle.model.kind;
         drivingFollow = {
           heading: this.activeVehicle.heading,
           speed: this.activeVehicle.forwardSpeed,
           extraDist:
-            kind === 'bus'
+            kind === 'bus' || kind === 'truck'
               ? 4.6
-              : kind === 'car'
+              : kind === 'car' || kind === 'police' || kind === 'supercar' || kind === 'jeep'
                 ? 2.2
                 : kind === 'auto'
                   ? 1.4
-                  : kind === 'bike'
+                  : kind === 'bike' || kind === 'sportbike'
                     ? 0.9
                     : 0.4,
         };
       } else {
         this.player.update(dt, this.input, this.cameraController.yaw, this.collision);
 
-        if (
-          !this.hud.isAmmuShopOpen() &&
-          !this.hud.isModalVisible() &&
-          !this.hud.isPhoneOpen() &&
-          this.input.consumeAttackPressed()
-        ) {
+        const wantsAttack = this.combat.isFullAutoWeapon()
+          ? this.input.isAttackHeld()
+          : this.input.consumeAttackPressed();
+        if (wantsAttack) {
           this.combat.performAttack(
             this.player,
-            this.cameraController.yaw,
+            this.engine.camera,
+            this.cameraController,
+            this.collision,
             this.npcs,
             this.police,
+            this.zombies,
             allWithPolice,
             this.world.stalls,
             this.particles,
-            this.audio
+            this.audio,
+            {
+              onCopKilled: () => {
+                this.rupees += 75;
+                this.awardXp(80);
+              },
+              onZombieKilled: (isBoss) => {
+                this.rupees += isBoss ? 150 : 25;
+                this.awardXp(isBoss ? 160 : 35);
+              },
+            }
           );
         }
 
@@ -740,26 +928,78 @@ class HyderabadGame {
         this.awardXp(150);
       });
 
+      this.world.roads.updateInteractiveFeatures(
+        dt,
+        elapsed,
+        this.player.position,
+        this.activeVehicle,
+        () => {
+          this.audio.playInteractTone();
+          this.hud.showBannerToast('⚡ BOOST PAD', 'Turbo Surge!', 'Hyper speed engaged!');
+        },
+        () => {
+          this.rupees += 150;
+          this.audio.playDiscoveryChime();
+          this.hud.showBannerToast('Stunt Ring Cleared!', '+₹150 Bonus', '+150 XP');
+          this.awardXp(150);
+        },
+        () => {
+          this.combat.grantAllSuperiorArsenal();
+          this.player.setEquippedWeapon(this.combat.activeWeapon);
+          this.player.armor = 100;
+          this.audio.playDiscoveryChime();
+          this.hud.showBannerToast('Golden Armory Crate!', 'Superior Weapons Unlocked!', 'AK-47, RPG-7, Shotgun, Lathi & Armor!');
+        }
+      );
+
       this.police.update(
         dt,
         this.player.position,
         this.activeVehicle,
+        allWithPolice,
         this.collision,
         () => this.handleBustedOrWasted('busted'),
         (dmg) => {
-          this.player.takeDamage(dmg);
-          this.audio.playImpact(0.5);
+          if (!this.activeVehicle?.isPoliceSuperActive()) {
+            this.player.takeDamage(dmg);
+            this.audio.playImpact(0.5);
+          }
         },
         (prevStars) => {
-          const bonus = prevStars * 75;
+          const bonus = prevStars * 80;
           this.rupees += bonus;
           this.audio.playDiscoveryChime();
           this.hud.showBannerToast(
-            'Police Evaded!',
-            `+₹${bonus} Escape Bonus`,
-            `Cleared ${prevStars}★ Wanted Heat • +120 XP`
+            'WANTED CLEARED!',
+            `All ${prevStars}★ Forgotten (+₹${bonus})`,
+            'Hyderabad Police completely lost your trail! +120 XP'
           );
           this.awardXp(120);
+        },
+        () => {
+          this.rupees += 75;
+          this.awardXp(80);
+        }
+      );
+
+      this.zombies.update(
+        dt,
+        this.player.position,
+        this.activeVehicle,
+        allWithPolice,
+        this.collision,
+        this.particles,
+        (dmg) => {
+          this.player.takeDamage(dmg);
+          this.audio.playImpact(0.55);
+        },
+        (isBoss, waveUp) => {
+          this.rupees += isBoss ? 150 : 25;
+          this.awardXp(isBoss ? 160 : 35);
+          if (waveUp !== null) {
+            this.audio.playDiscoveryChime();
+            this.hud.showBannerToast(`☣ ZOMBIE WAVE ${waveUp}`, 'Horde Growing Stronger!', 'Boss Brutes & faster infected incoming!');
+          }
         }
       );
 
@@ -829,19 +1069,13 @@ class HyderabadGame {
         }
       );
 
-      if (this.input.consumeJustPressed('KeyE')) {
-        if (this.hud.isAmmuShopOpen()) {
-          this.closeAmmuShop();
-        } else if (this.hud.isModalVisible()) {
-          this.hud.hideModal();
-        } else if (this.discovery.currentInteractable) {
-          this.discovery.currentInteractable.onInteract();
-        }
-      }
-
       const nearbyVehicle = this.activeVehicle
         ? null
-        : this.traffic.getNearestEnterableVehicle(this.player.position);
+        : this.traffic.getNearestEnterableVehicle(
+            this.player.position,
+            null,
+            this.police.getEnterableVehicles()
+          );
 
       const districtName =
         this.player.position.y > 12
@@ -869,11 +1103,13 @@ class HyderabadGame {
         armor: this.player.armor,
         rupees: this.rupees,
         wantedLevel: this.police.wantedLevel,
+        policeEvading: this.police.isEvading,
+        policeForgetProgress: this.police.forgetProgress,
         bustProgress: this.police.bustProgress,
         activeMission: this.missions.activeMission,
         nearMissionStart: this.missions.isNearStartBeacon(this.player.position),
         missionBeaconPos: this.missions.beaconGroup.position,
-        policePos: this.police.getPoliceVehicle().position,
+        policePos: this.police.getPrimaryPolicePosition(),
         timeOfDay: this.engine.getTimeOfDay(),
         weatherMode: this.weather.mode,
         viewMode: this.cameraController.viewMode,
@@ -887,6 +1123,10 @@ class HyderabadGame {
         rankLevel: rank.level,
         rankProgressPct: rank.progressPct,
         streakMultiplier: this.progression.getStreakMultiplier(),
+        zombieActive: this.zombies.isActive,
+        zombieWave: this.zombies.wave,
+        zombieKills: this.zombies.kills,
+        policeSuperPower: Boolean(this.activeVehicle?.isPoliceSuperActive()),
       });
     }
   }

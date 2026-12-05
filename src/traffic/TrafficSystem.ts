@@ -14,8 +14,13 @@ import {
   createAutoRickshaw,
   createBicycle,
   createCityBus,
+  createHeavyTruck,
   createMotorbike,
+  createOffroadJeep,
   createSedanCar,
+  createSportBike,
+  createSupercar,
+  type VehicleKind,
 } from './VehicleFactory';
 
 interface AiDriverState {
@@ -40,20 +45,26 @@ export class TrafficSystem {
 
   public getNearestEnterableVehicle(
     playerPos: THREE.Vector3,
-    exclude?: DrivableVehicle | null
+    exclude?: DrivableVehicle | null,
+    extraVehicles?: readonly DrivableVehicle[]
   ): DrivableVehicle | null {
     let best: DrivableVehicle | null = null;
-    let bestDist = 4.2;
+    let bestDist = 4.6;
 
-    for (const v of this.allVehicles) {
-      if (v === exclude || v.isOccupied) continue;
-      const dist = Math.hypot(playerPos.x - v.position.x, playerPos.z - v.position.z);
-      const reach = v.model.spec.collisionRadius + 1.9;
-      if (dist <= reach && dist < bestDist) {
-        best = v;
-        bestDist = dist;
+    const inspectList = (list: readonly DrivableVehicle[]) => {
+      for (const v of list) {
+        if (v === exclude || v.isOccupied) continue;
+        const dist = Math.hypot(playerPos.x - v.position.x, playerPos.z - v.position.z);
+        const reach = v.model.spec.collisionRadius + 2.0;
+        if (dist <= reach && dist < bestDist) {
+          best = v;
+          bestDist = dist;
+        }
       }
-    }
+    };
+
+    inspectList(this.allVehicles);
+    if (extraVehicles) inspectList(extraVehicles);
     return best;
   }
 
@@ -99,12 +110,21 @@ export class TrafficSystem {
     }
   }
 
-  public summonRideNear(pos: THREE.Vector3, kind: 'auto' | 'bike'): DrivableVehicle {
-    const spawnPos = new THREE.Vector3(pos.x + 2.5, pos.y, pos.z + 2.5);
+  public summonRideNear(
+    pos: THREE.Vector3,
+    kind: 'auto' | 'bike' | 'supercar' | 'jeep' | 'sportbike'
+  ): DrivableVehicle {
+    const spawnPos = new THREE.Vector3(pos.x + 2.8, pos.y, pos.z + 2.8);
     const model =
       kind === 'auto'
         ? createAutoRickshaw('TS 09 VIP')
-        : createMotorbike('#c92a2a', 'TS 09 SP');
+        : kind === 'supercar'
+          ? createSupercar('#ff551a', 'TS 09 GT')
+          : kind === 'jeep'
+            ? createOffroadJeep('#244732', 'TS 09 4X4')
+            : kind === 'sportbike'
+              ? createSportBike('#00a86b', 'TS 09 RR')
+              : createMotorbike('#c92a2a', 'TS 09 SP');
     const v = new DrivableVehicle(`summon_${Date.now()}`, model, spawnPos, Math.PI);
     this.group.add(v.model.root);
     this.allVehicles.push(v);
@@ -217,7 +237,7 @@ export class TrafficSystem {
       h.leftKnee.rotation.set(-0.78 - Math.cos(ai.pedalPhase) * 0.38, 0, 0);
       h.rightHip.rotation.set(0.95 - s * 0.34, 0, 0.05);
       h.rightKnee.rotation.set(-0.78 + Math.cos(ai.pedalPhase) * 0.38, 0, 0);
-    } else if (v.model.kind === 'bike') {
+    } else if (v.model.kind === 'bike' || v.model.kind === 'sportbike') {
       h.rootBody.position.set(0, -0.82, 0.02);
       h.torsoGroup.rotation.set(-0.22, 0, 0);
       h.headGroup.rotation.set(0.2, 0, 0);
@@ -250,11 +270,21 @@ export class TrafficSystem {
       new DrivableVehicle('hero_car', createSedanCar('#f0efe9', 'TS 09 CM'), new THREE.Vector3(-6.2, 0, 28), Math.PI),
       new DrivableVehicle('hero_cycle', createBicycle('#a82024'), new THREE.Vector3(3.4, 0.02, 31.5), Math.PI * 0.88),
       new DrivableVehicle('hero_bike', createMotorbike('#8f1d22', 'TS 09 BK'), new THREE.Vector3(-3.2, 0, 31.2), Math.PI * 1.08),
-      // Extra street-parked vehicles around the Old City
+      // New Supercars, Off-road 4x4, Ninja Superbike & Heavy Truck right in playable zones
+      new DrivableVehicle('hero_supercar', createSupercar('#ff551a', 'TS 09 GT'), new THREE.Vector3(9.5, 0, 38), Math.PI),
+      new DrivableVehicle('hero_jeep', createOffroadJeep('#244732', 'TS 09 4X4'), new THREE.Vector3(-9.5, 0, 38), Math.PI),
+      new DrivableVehicle('hero_sportbike', createSportBike('#00a86b', 'TS 09 RR'), new THREE.Vector3(12.2, 0, 14), -Math.PI * 0.5),
+      new DrivableVehicle('parked_truck_east', createHeavyTruck('TS 09 TR'), new THREE.Vector3(96, 0, 5.5), Math.PI * 0.5),
+      new DrivableVehicle('stunt_supercar_2', createSupercar('#1e6bff', 'TS 09 S2'), new THREE.Vector3(124, 0, 36), 0),
+      new DrivableVehicle('stunt_sportbike_2', createSportBike('#e02424', 'TS 09 NX'), new THREE.Vector3(132, 0, 36), 0),
+      // Extra street-parked vehicles around the Old City & Corridor
       new DrivableVehicle('parked_auto_2', createAutoRickshaw('TS 09 88'), new THREE.Vector3(16.5, 0, 34), -Math.PI * 0.25),
       new DrivableVehicle('parked_bike_2', createMotorbike('#1f4c73', 'TS 09 42'), new THREE.Vector3(-18.5, 0, 21), Math.PI * 0.5),
       new DrivableVehicle('parked_car_2', createSedanCar('#2e475c', 'TS 09 71'), new THREE.Vector3(-30, 0, 44), Math.PI),
       new DrivableVehicle('parked_cycle_2', createBicycle('#1b5e43'), new THREE.Vector3(15.2, 0, -121), -Math.PI * 0.5),
+      new DrivableVehicle('corridor_supercar', createSupercar('#f2b705', 'TS 09 TB'), new THREE.Vector3(-254, 0, -918), this.wrapAngle(-0.75)),
+      new DrivableVehicle('corridor_jeep', createOffroadJeep('#3b3d42', 'TS 09 AM'), new THREE.Vector3(-612, 0, -1272), this.wrapAngle(-0.75)),
+      new DrivableVehicle('corridor_truck', createHeavyTruck('TS 09 MY'), new THREE.Vector3(-1385, 0, -2105), this.wrapAngle(-0.75)),
     ];
 
     for (const v of parked) {
@@ -302,8 +332,32 @@ export class TrafficSystem {
       new THREE.Vector3(18.5, 0, -18.5),
     ];
 
+    // Highway Traffic cruising between Musi Bridge, Tank Bund, Ameerpet, Kukatpally & Miyapur
+    const corridorLoop = [
+      new THREE.Vector3(5, 0, -240),
+      new THREE.Vector3(5, 0, -605),
+      new THREE.Vector3(-255, 0, -900),
+      new THREE.Vector3(-615, 0, -1285),
+      new THREE.Vector3(-1015, 0, -1715),
+      new THREE.Vector3(-1395, 0, -2115),
+      new THREE.Vector3(-1405, 0, -2125),
+      new THREE.Vector3(-1025, 0, -1725),
+      new THREE.Vector3(-625, 0, -1295),
+      new THREE.Vector3(-265, 0, -910),
+      new THREE.Vector3(-5, 0, -615),
+      new THREE.Vector3(-5, 0, -240),
+    ];
+
+    // East Ring Loop Road (Sardar Mahal -> East Outer Ring -> Shalibanda -> Gulzar Houz East)
+    const outerEastRingLoop = [
+      new THREE.Vector3(181, 0, -134),
+      new THREE.Vector3(181, 0, 144),
+      new THREE.Vector3(4.2, 0, 144),
+      new THREE.Vector3(4.2, 0, -134),
+    ];
+
     const specs: Array<{
-      kind: 'auto' | 'car' | 'cycle' | 'bike' | 'bus';
+      kind: VehicleKind;
       route: THREE.Vector3[];
       wp: number;
       speed: number;
@@ -320,11 +374,23 @@ export class TrafficSystem {
       { kind: 'bus', route: eastLoop, wp: 2, speed: 6.2 },
       { kind: 'car', route: eastLoop, wp: 3, speed: 8.6, color: '#8f2f2b' },
       { kind: 'bike', route: eastLoop, wp: 4, speed: 9.4, color: '#2b4570' },
+      { kind: 'supercar', route: outerEastRingLoop, wp: 0, speed: 15.5, color: '#e6492d' },
+      { kind: 'jeep', route: outerEastRingLoop, wp: 1, speed: 11.2, color: '#244732' },
+      { kind: 'sportbike', route: outerEastRingLoop, wp: 2, speed: 14.5, color: '#00a86b' },
+      { kind: 'truck', route: outerEastRingLoop, wp: 3, speed: 9.2 },
       { kind: 'auto', route: plazaRingLoop, wp: 0, speed: 6.6 },
       { kind: 'bike', route: plazaRingLoop, wp: 2, speed: 7.8, color: '#8f1d22' },
       { kind: 'cycle', route: laadCycleLoop, wp: 0, speed: 4.5, color: '#1d5b49' },
       { kind: 'cycle', route: laadCycleLoop, wp: 2, speed: 4.2, color: '#2b4570' },
       { kind: 'cycle', route: plazaRingLoop, wp: 1, speed: 4.4, color: '#6b3228' },
+      { kind: 'bus', route: corridorLoop, wp: 1, speed: 10.5 },
+      { kind: 'car', route: corridorLoop, wp: 3, speed: 13.5, color: '#d8dde3' },
+      { kind: 'supercar', route: corridorLoop, wp: 4, speed: 17.5, color: '#1e6bff' },
+      { kind: 'auto', route: corridorLoop, wp: 5, speed: 9.5 },
+      { kind: 'truck', route: corridorLoop, wp: 7, speed: 10.5 },
+      { kind: 'car', route: corridorLoop, wp: 8, speed: 14.0, color: '#2b5d7a' },
+      { kind: 'jeep', route: corridorLoop, wp: 9, speed: 13.0, color: '#42464a' },
+      { kind: 'bike', route: corridorLoop, wp: 10, speed: 12.5, color: '#8f1d22' },
     ];
 
     specs.forEach((s, idx) => {
@@ -337,7 +403,15 @@ export class TrafficSystem {
               ? createCityBus(`TS 09 Z${idx}`)
               : s.kind === 'bike'
                 ? createMotorbike(s.color ?? '#8f1d22', `TS 09 B${idx}`)
-                : createBicycle(s.color ?? '#224466');
+                : s.kind === 'supercar'
+                  ? createSupercar(s.color ?? '#f05a1a', `TS 09 G${idx}`)
+                  : s.kind === 'jeep'
+                    ? createOffroadJeep(s.color ?? '#244732', `TS 09 J${idx}`)
+                    : s.kind === 'sportbike'
+                      ? createSportBike(s.color ?? '#00a86b', `TS 09 R${idx}`)
+                      : s.kind === 'truck'
+                        ? createHeavyTruck(`TS 09 T${idx}`)
+                        : createBicycle(s.color ?? '#224466');
 
       const start = s.route[s.wp];
       const next = s.route[(s.wp + 1) % s.route.length];

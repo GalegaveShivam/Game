@@ -20,6 +20,10 @@ export class CollectiblesSystem {
       ['pearl_chowmahalla', 'Chowmahalla Palace Pearl', -208, 1.0, 0],
       ['pearl_laad', 'Laad Bazaar Secret Pearl', -112, 0.9, -6.5],
       ['pearl_sardar', 'Sardar Mahal Pearl', 96, 0.9, 6.5],
+      ['pearl_musi', 'Musi Nayapul Pearl', 8, 1.1, -345],
+      ['pearl_tankbund', 'Tank Bund Pearl', -258, 1.1, -935],
+      ['pearl_ameerpet', 'Ameerpet Metro Pearl', -620, 1.0, -1280],
+      ['pearl_miyapur', 'Miyapur Terminal Pearl', -1400, 1.0, -2120],
     ];
 
     const pearlMat = new THREE.MeshStandardMaterial({

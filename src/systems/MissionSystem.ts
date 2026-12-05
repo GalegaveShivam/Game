@@ -26,6 +26,10 @@ const DESTINATIONS: MissionSpot[] = [
   { name: 'Chowmahalla Palace Gate', pos: new THREE.Vector3(-164, 0, 0) },
   { name: 'Sardar Mahal Road', pos: new THREE.Vector3(78, 0, 0) },
   { name: 'Patthar Gatti Pearl Arcade', pos: new THREE.Vector3(0, 0, -52) },
+  { name: 'Musi River Nayapul Bridge', pos: new THREE.Vector3(0, 0, -345) },
+  { name: 'Tank Bund & Buddha View', pos: new THREE.Vector3(-258, 0, -935) },
+  { name: 'Ameerpet Metro Hub', pos: new THREE.Vector3(-620, 0, -1280) },
+  { name: 'Miyapur Metro Terminal', pos: new THREE.Vector3(-1400, 0, -2120) },
 ];
 
 export class MissionSystem {
@@ -96,14 +100,18 @@ export class MissionSystem {
     };
 
     const spec = defs[kind];
+    const distMeters = Math.hypot(dest.pos.x - 10.5, dest.pos.z - 21.5);
+    const longHaulBonus = distMeters > 400 ? Math.round(distMeters * 0.22) : 0;
+    const extraTime = distMeters > 400 ? Math.round(distMeters / 16) : 0;
+
     this.activeMission = {
       kind,
       title: spec.title,
       targetName: dest.name,
       destination: dest.pos.clone(),
-      reward: Math.round(spec.baseReward * streakMultiplier),
-      xpReward: spec.xp,
-      timeLeft: spec.time,
+      reward: Math.round((spec.baseReward + longHaulBonus) * streakMultiplier),
+      xpReward: spec.xp + (longHaulBonus > 0 ? 120 : 0),
+      timeLeft: spec.time + extraTime,
       wantedRisk: spec.wantedRisk,
     };
 

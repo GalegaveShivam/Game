@@ -48,6 +48,15 @@ export class DrivableVehicle {
     this.rollAngle = Math.max(-0.4, Math.min(0.4, this.rollAngle + rollJolt));
   }
 
+  public applySpeedBoostPad(minBoostSpeed: number): void {
+    this.forwardSpeed = Math.max(this.forwardSpeed + 9, minBoostSpeed);
+    this.boostCharge = 100;
+  }
+
+  public isPoliceSuperActive(): boolean {
+    return this.model.kind === 'police' && this.isOccupied;
+  }
+
   public getWorldSeatPosition(out: THREE.Vector3): THREE.Vector3 {
     out.copy(this.model.spec.driverSeatOffset);
     out.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.heading);
@@ -86,15 +95,23 @@ export class DrivableVehicle {
       this.model.kind !== 'cycle' &&
       throttle > 0;
     this.isBoosting = wantsBoost && this.boostCharge > 4 && this.health > 20;
-    if (this.isBoosting) {
+    const isPoliceSuper = this.isPoliceSuperActive();
+    if (isPoliceSuper) {
+      // Police Superpower: auto-healing chassis + turbo recharging Nitro
+      this.health = Math.min(100, this.health + dt * 20);
+      this.boostCharge = this.isBoosting
+        ? Math.max(0, this.boostCharge - dt * 8)
+        : Math.min(100, this.boostCharge + dt * 45);
+    } else if (this.isBoosting) {
       this.boostCharge = Math.max(0, this.boostCharge - dt * 32);
     } else {
       this.boostCharge = Math.min(100, this.boostCharge + dt * 14);
     }
 
-    const damagePenalty = this.health <= 20 ? 0.52 : 1.0;
-    const activeMaxSpeed = (this.isBoosting ? spec.maxSpeed * 1.32 : spec.maxSpeed) * damagePenalty;
-    const activeAccel = (this.isBoosting ? spec.accel * 1.55 : spec.accel) * damagePenalty;
+    const damagePenalty = this.health <= 20 && !isPoliceSuper ? 0.52 : 1.0;
+    const boostMult = isPoliceSuper ? 1.46 : 1.32;
+    const activeMaxSpeed = (this.isBoosting ? spec.maxSpeed * boostMult : spec.maxSpeed) * damagePenalty;
+    const activeAccel = (this.isBoosting ? spec.accel * (isPoliceSuper ? 1.85 : 1.55) : spec.accel) * damagePenalty;
 
     const prevSpeed = this.forwardSpeed;
     if (handbrake) {
@@ -166,11 +183,13 @@ export class DrivableVehicle {
       if (alignment < -0.15) {
         const impact = Math.min(1, -alignment);
         if (Math.abs(this.forwardSpeed) > 3.5) {
-          this.health = Math.max(15, this.health - Math.abs(this.forwardSpeed) * impact * 0.9);
+          if (!isPoliceSuper) {
+            this.health = Math.max(15, this.health - Math.abs(this.forwardSpeed) * impact * 0.9);
+          }
           onCollisionImpact?.(Math.min(1, (Math.abs(this.forwardSpeed) / spec.maxSpeed) * impact));
         }
         // Only cancel speed proportional to head-on component; shallow scrapes glide smoothly!
-        const keepRatio = Math.max(0, 1 - impact * 1.15);
+        const keepRatio = Math.max(0, 1 - impact * (isPoliceSuper ? 0.55 : 1.15));
         this.forwardSpeed *= keepRatio;
         if (impact > 0.65 && Math.abs(prevSpeed) > 4.5) {
           // Subtle elastic bounce-back off solid masonry
@@ -193,7 +212,7 @@ export class DrivableVehicle {
         const nz = dz / dist;
         const overlap = minDist - dist;
 
-        const m1 = spec.mass;
+        const m1 = isPoliceSuper ? 8500 : spec.mass;
         const m2 = other.model.spec.mass;
         const totalM = m1 + m2;
         const share1 = m2 / totalM;
@@ -214,16 +233,21 @@ export class DrivableVehicle {
 
         const relVn = (v1x - v2x) * nx + (v1z - v2z) * nz;
         if (relVn < -0.3) {
-          const restitution = 1.25;
+          const restitution = isPoliceSuper ? 2.1 : 1.25;
           const j = (-(1 + restitution) * relVn) / (1 / m1 + 1 / m2);
-          this.knockVel.x += (j / m1) * nx * 0.35;
-          this.knockVel.y += (j / m1) * nz * 0.35;
-          other.applyExternalImpulse(-(j / m2) * nx * 0.85, -(j / m2) * nz * 0.85, (Math.random() - 0.5) * 0.18);
+          if (!isPoliceSuper) {
+            this.knockVel.x += (j / m1) * nx * 0.35;
+            this.knockVel.y += (j / m1) * nz * 0.35;
+          }
+          const ramMult = isPoliceSuper ? 1.55 : 0.85;
+          other.applyExternalImpulse(-(j / m2) * nx * ramMult, -(j / m2) * nz * ramMult, (Math.random() - 0.5) * 0.3);
 
-          // Heavy vehicle retains momentum while light vehicle gets pushed/slowed
-          this.health = Math.max(15, this.health - Math.abs(relVn) * share1 * 1.4);
-          other.health = Math.max(15, other.health - Math.abs(relVn) * share2 * 1.4);
-          this.forwardSpeed *= Math.max(0.35, 1 - share1 * 0.65);
+          // Heavy vehicle / Police Super Car retains momentum while target gets blasted!
+          if (!isPoliceSuper) {
+            this.health = Math.max(15, this.health - Math.abs(relVn) * share1 * 1.4);
+          }
+          other.health = Math.max(10, other.health - Math.abs(relVn) * share2 * (isPoliceSuper ? 3.2 : 1.4));
+          this.forwardSpeed *= isPoliceSuper ? 0.94 : Math.max(0.35, 1 - share1 * 0.65);
           other.forwardSpeed *= Math.max(0.2, 1 - share2 * 0.5);
           onCollisionImpact?.(Math.min(1, Math.abs(relVn) / 14));
         }
@@ -318,7 +342,8 @@ export class DrivableVehicle {
       p.rotation.y = this.steerAngle;
     }
     if (this.model.steeringWheel) {
-      if (this.model.kind === 'car') {
+      const k = this.model.kind;
+      if (k === 'car' || k === 'police' || k === 'supercar' || k === 'jeep') {
         this.model.steeringWheel.rotation.z = -this.steerAngle * 2.5;
       } else {
         this.model.steeringWheel.rotation.y = this.steerAngle;

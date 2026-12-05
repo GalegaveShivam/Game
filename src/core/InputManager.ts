@@ -8,7 +8,9 @@ export class InputManager {
   private dragMoved = 0;
   private pointerLocked = false;
   private leftClickQueued = false;
+  private mouseDownLeft = false;
   private enabled = false;
+  private gameplayBlocked = false;
   private canvas: HTMLCanvasElement;
   private onPauseRequested?: () => void;
 
@@ -25,6 +27,19 @@ export class InputManager {
       this.justPressed.clear();
       this.isDragging = false;
       this.leftClickQueued = false;
+      this.mouseDownLeft = false;
+      this.mouseDeltaX = 0;
+      this.mouseDeltaY = 0;
+    }
+  }
+
+  public setGameplayBlocked(blocked: boolean): void {
+    this.gameplayBlocked = blocked;
+    if (blocked) {
+      this.keys.clear();
+      this.isDragging = false;
+      this.leftClickQueued = false;
+      this.mouseDownLeft = false;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
     }
@@ -56,11 +71,12 @@ export class InputManager {
   }
 
   public isKeyDown(code: string): boolean {
-    return this.enabled && this.keys.has(code);
+    return this.enabled && !this.gameplayBlocked && this.keys.has(code);
   }
 
-  public consumeJustPressed(code: string): boolean {
+  public consumeJustPressed(code: string, allowWhenBlocked = false): boolean {
     if (!this.enabled) return false;
+    if (this.gameplayBlocked && !allowWhenBlocked) return false;
     if (this.justPressed.has(code)) {
       this.justPressed.delete(code);
       return true;
@@ -69,25 +85,33 @@ export class InputManager {
   }
 
   public consumeMouseDelta(): { dx: number; dy: number } {
-    const dx = this.mouseDeltaX;
-    const dy = this.mouseDeltaY;
+    const dx = this.gameplayBlocked ? 0 : this.mouseDeltaX;
+    const dy = this.gameplayBlocked ? 0 : this.mouseDeltaY;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
     return { dx, dy };
   }
 
   public consumeWheelDelta(): number {
-    const w = this.wheelDelta;
+    const w = this.gameplayBlocked ? 0 : this.wheelDelta;
     this.wheelDelta = 0;
     return w;
   }
 
   public consumeAttackPressed(): boolean {
-    if (!this.enabled) return false;
+    if (!this.enabled || this.gameplayBlocked) {
+      this.leftClickQueued = false;
+      return false;
+    }
     const keyHit = this.consumeJustPressed('KeyQ') || this.consumeJustPressed('KeyJ');
     const clickHit = this.leftClickQueued;
     this.leftClickQueued = false;
     return keyHit || clickHit;
+  }
+
+  public isAttackHeld(): boolean {
+    if (!this.enabled || this.gameplayBlocked) return false;
+    return this.keys.has('KeyQ') || this.keys.has('KeyJ') || this.mouseDownLeft;
   }
 
   public dispose(): void {
@@ -131,11 +155,15 @@ export class InputManager {
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
-    if (!this.enabled) return;
+    if (!this.enabled || this.gameplayBlocked) return;
+    if (e.target !== this.canvas) return;
     if (e.button === 0) {
       if (this.pointerLocked) {
+        // Already locked: left click attacks/shoots cleanly
         this.leftClickQueued = true;
+        this.mouseDownLeft = true;
       } else {
+        // First click engages drag-look / pointer lock without accidental punch/shot
         this.isDragging = true;
         this.dragMoved = 0;
         this.requestPointerLock();
@@ -146,11 +174,9 @@ export class InputManager {
     }
   };
 
-  private handleMouseUp = (e: MouseEvent): void => {
-    if (this.enabled && e.button === 0 && this.isDragging && this.dragMoved < 6) {
-      this.leftClickQueued = true;
-    }
+  private handleMouseUp = (): void => {
     this.isDragging = false;
+    this.mouseDownLeft = false;
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
@@ -181,5 +207,6 @@ export class InputManager {
   private handleBlur = (): void => {
     this.keys.clear();
     this.isDragging = false;
+    this.mouseDownLeft = false;
   };
 }

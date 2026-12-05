@@ -144,6 +144,101 @@ class TextureRegistry {
     this.cache.set(key, tex);
     return tex;
   }
+
+  public getShutterTexture(color = '#435e54'): THREE.CanvasTexture {
+    const key = `shutter_${color}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Horizontal metallic shutter ribs
+    for (let y = 0; y < 128; y += 8) {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(0, y, 128, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.fillRect(0, y + 2, 128, 1);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  public getWindowGridTexture(frameHex = '#2a3846', paneHex = '#59829c'): THREE.CanvasTexture {
+    const key = `win_${frameHex}_${paneHex}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = frameHex;
+    ctx.fillRect(0, 0, 256, 256);
+
+    const cols = 4;
+    const rows = 4;
+    const cw = 256 / cols;
+    const rh = 256 / rows;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = c * cw + 6;
+        const y = r * rh + 8;
+        const lit = ((r * 7 + c * 13) % 5) === 0;
+        ctx.fillStyle = lit ? '#e9d399' : paneHex;
+        ctx.fillRect(x, y, cw - 12, rh - 16);
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(x + 2, y + 2, (cw - 16) * 0.45, rh - 20);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  public getHighwaySignTexture(line1: string, line2: string): THREE.CanvasTexture {
+    const key = `hwy_${line1}_${line2}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#0f5c3e';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, 500, 116);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(line1, 256, 54);
+
+    ctx.fillStyle = '#ffd966';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText(line2, 256, 94);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
 }
 
 export const Textures = new TextureRegistry();
